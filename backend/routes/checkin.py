@@ -389,7 +389,125 @@ def api_recent_scans():
     except Exception:
         current_app.logger.exception("Unable to retrieve recent scans")
         return jsonify({"success": False, "message": "ไม่สามารถดึงรายการสแกนล่าสุดได้"}), 500
+# =========================================================
+# GET: My Attendance History
+# =========================================================
 
+@checkin_bp.route("/api/attendance/history", methods=["GET"])
+def api_my_attendance_history():
+    try:
+        search_type = str(request.args.get("type") or "").strip().lower()
+        search_value = str(request.args.get("value") or "").strip()
+
+        allowed_types = ("email", "student_id", "full_name")
+
+        if search_type not in allowed_types or not search_value:
+            return jsonify({
+                "success": False,
+                "message": "กรุณาเลือกประเภทและกรอกข้อมูลสำหรับค้นหา"
+            }), 400
+
+        # ค้นหาข้อมูลผู้ใช้
+        users_query = (
+            supabase.table("users")
+            .select("id, student_id, full_name, email, department")
+        )
+
+        if search_type == "email":
+            users_query = users_query.ilike("email", search_value)
+        elif search_type == "student_id":
+            users_query = users_query.eq("student_id", search_value)
+        else:
+            # ค้นหาชื่อ-นามสกุลแบบไม่สนใจตัวพิมพ์เล็ก/ใหญ่
+            users_query = users_query.ilike("full_name", search_value)
+
+        user_response = users_query.limit(2).execute()
+        matched_users = user_response.data or []
+
+        if not matched_users:
+            return jsonify({
+                "success": False,
+                "message": "ไม่พบข้อมูลนักศึกษา"
+            }), 404
+
+        # กรณีชื่อซ้ำ ไม่แสดงประวัติแบบสุ่ม
+        if len(matched_users) > 1:
+            return jsonify({
+                "success": False,
+                "message": "พบชื่อซ้ำในระบบ กรุณาค้นหาด้วย Email หรือ Student ID"
+            }), 409
+
+        user = matched_users[0]
+
+        # ดึงประวัติการเช็คชื่อของผู้ใช้
+        logs_response = (
+            supabase.table("scan_logs")
+            .select("""
+                id,
+                user_id,
+                scanned_at,
+                status,
+                fingerprint_id,
+                subject_id,
+                subjects (
+                    id,
+                    code,
+                    name
+                )
+            """)
+            .eq("user_id", user["id"])
+            .order("scanned_at", desc=True)
+            .limit(500)
+            .execute()
+        )
+
+        history = []
+
+        for row in logs_response.data or []:
+            subject = row.get("subjects") or {}
+
+            history.append({
+                "id": row.get("id"),
+                "scanned_at": row.get("scanned_at"),
+                "status": row.get("status"),
+                "fingerprint_id": row.get("fingerprint_id"),
+                "subject_id": row.get("subject_id"),
+                "subject_code": subject.get("code"),
+                "subject_name": subject.get("name")
+            })
+
+        on_time_count = sum(
+            1 for item in history if item["status"] == "on_time"
+        )
+        late_count = sum(
+            1 for item in history if item["status"] == "late"
+        )
+
+        return jsonify({
+            "success": True,
+            "user": {
+                "id": user.get("id"),
+                "student_id": user.get("student_id"),
+                "full_name": user.get("full_name"),
+                "email": user.get("email"),
+                "department": user.get("department")
+            },
+            "statistics": {
+                "total": len(history),
+                "on_time": on_time_count,
+                "late": late_count
+            },
+            "history": history
+        }), 200
+
+    except Exception:
+        current_app.logger.exception(
+            "Unable to retrieve attendance history"
+        )
+        return jsonify({
+            "success": False,
+            "message": "ไม่สามารถดึงประวัติการเข้าเรียนได้"
+        }), 500
 
 # =========================================================
 # Helper: Get Attendance Statistics

@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all
@@ -6,12 +5,21 @@ from PyInstaller.utils.hooks import collect_all
 ROOT = Path(SPECPATH)
 SITE_PACKAGES = ROOT / "venv-build" / "Lib" / "site-packages"
 
+# --------------------------------------------------
 # Collect pyzkfp files and dependencies
+# --------------------------------------------------
+
 zkfp_datas, zkfp_binaries, zkfp_hiddenimports = collect_all("pyzkfp")
 
+
+# --------------------------------------------------
 # Collect Python.NET and CLR loader files
+# --------------------------------------------------
+
 pythonnet_datas, pythonnet_binaries, pythonnet_hiddenimports = collect_all("pythonnet")
+
 clr_datas, clr_binaries, clr_hiddenimports = collect_all("clr_loader")
+
 
 datas = (
     zkfp_datas
@@ -19,19 +27,70 @@ datas = (
     + clr_datas
 )
 
+
 binaries = (
     zkfp_binaries
     + pythonnet_binaries
     + clr_binaries
 )
 
-# Ensure the ZKTeco .NET DLL is available at pyzkfp/dll
+
+# --------------------------------------------------
+# Ensure ZKTeco .NET DLL is available
+# --------------------------------------------------
+
 zkfp_dll = SITE_PACKAGES / "pyzkfp" / "dll" / "libzkfpcsharp.dll"
 
 if not zkfp_dll.exists():
-    raise FileNotFoundError(f"ZKTeco DLL not found: {zkfp_dll}")
+    raise FileNotFoundError(
+        f"ZKTeco DLL not found: {zkfp_dll}"
+    )
 
-binaries.append((str(zkfp_dll), "pyzkfp/dll"))
+binaries.append((
+    str(zkfp_dll),
+    "pyzkfp/dll"
+))
+
+
+# --------------------------------------------------
+# Ensure Python.Runtime.dll is bundled as a binary
+# --------------------------------------------------
+
+pythonnet_dll = (
+    SITE_PACKAGES
+    / "pythonnet"
+    / "runtime"
+    / "Python.Runtime.dll"
+)
+
+if not pythonnet_dll.exists():
+    raise FileNotFoundError(
+        f"Python.Runtime.dll not found: {pythonnet_dll}"
+    )
+
+
+# Remove duplicate Python.Runtime.dll entries
+datas = [
+    item for item in datas
+    if Path(item[0]).name != "Python.Runtime.dll"
+]
+
+binaries = [
+    item for item in binaries
+    if Path(item[0]).name != "Python.Runtime.dll"
+]
+
+
+# Add Python.Runtime.dll explicitly as a binary
+binaries.append((
+    str(pythonnet_dll),
+    "pythonnet/runtime"
+))
+
+
+# --------------------------------------------------
+# Hidden imports
+# --------------------------------------------------
 
 hiddenimports = list(set(
     zkfp_hiddenimports
@@ -41,11 +100,15 @@ hiddenimports = list(set(
         "clr",
         "pythonnet",
         "clr_loader",
-        "clr_loader.util.find_libpython",
         "PIL",
         "PIL.Image",
     ]
 ))
+
+
+# --------------------------------------------------
+# PyInstaller Analysis
+# --------------------------------------------------
 
 a = Analysis(
     ["agent.py"],
@@ -60,7 +123,17 @@ a = Analysis(
     noarchive=False,
 )
 
+
+# --------------------------------------------------
+# Python bytecode archive
+# --------------------------------------------------
+
 pyz = PYZ(a.pure)
+
+
+# --------------------------------------------------
+# Build EXE
+# --------------------------------------------------
 
 exe = EXE(
     pyz,
@@ -76,6 +149,11 @@ exe = EXE(
     disable_windowed_traceback=False,
     icon="fingerprint.ico",
 )
+
+
+# --------------------------------------------------
+# Collect distribution
+# --------------------------------------------------
 
 coll = COLLECT(
     exe,

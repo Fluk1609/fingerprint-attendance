@@ -1,4 +1,4 @@
-
+import re
 import os
 import secrets
 import base64
@@ -20,6 +20,7 @@ def get_users():
                 id,
                 student_id,
                 full_name,
+                email,
                 department,
                 fingerprint_id,
                 section_id,
@@ -88,6 +89,7 @@ def create_user():
 
     student_id = str(payload.get("student_id") or "").strip()
     full_name = str(payload.get("full_name") or "").strip()
+    email = str(payload.get("email") or "").strip().lower() or None
     department = str(payload.get("department") or "").strip()
     fingerprint_id_raw = payload.get("fingerprint_id")
     fingerprint_id = (
@@ -108,6 +110,15 @@ def create_user():
         return jsonify({
             "success": False,
             "message": "รหัสลายนิ้วมือต้องเป็นตัวเลข"
+        }), 400
+
+    if email and not re.match(
+        r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$",
+        email
+    ):
+        return jsonify({
+            "success": False,
+            "message": "รูปแบบ Email ไม่ถูกต้อง"
         }), 400
 
     try:
@@ -176,6 +187,7 @@ def create_user():
         user_data = {
             "student_id": student_id,
             "full_name": full_name,
+            "email": email,
             "department": department or None,
             "fingerprint_id": fingerprint_id,
             "created_at": created_at
@@ -204,6 +216,7 @@ def create_user():
                 "id": user.get("id"),
                 "student_id": user.get("student_id"),
                 "full_name": user.get("full_name"),
+                "email": user.get("email"),
                 "department": user.get("department"),
                 "fingerprint_id": user.get("fingerprint_id"),
                 "section_id": user.get("section_id"),
@@ -461,6 +474,19 @@ def import_users_excel():
             full_name = str(row.get("full_name") or "").strip()
             department = str(row.get("department") or "").strip() or None
 
+            email = str(row.get("email") or "").strip().lower() or None
+
+            if email and not re.match(
+                r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$",
+                email
+            ):
+                result["skipped"] += 1
+                result["errors"].append({
+                    "row": row_number,
+                    "message": "รูปแบบ Email ไม่ถูกต้อง"
+                })
+                continue
+
             if not student_id or not full_name:
                 result["skipped"] += 1
                 result["errors"].append({
@@ -542,7 +568,8 @@ def import_users_excel():
                 if existing.data:
                     update_data = {
                         "full_name": full_name,
-                        "department": department
+                        "department": department,
+                        "email": email
                     }
 
                     if section_id is not None:
@@ -563,6 +590,7 @@ def import_users_excel():
                 user_data = {
                     "student_id": student_id,
                     "full_name": full_name,
+                    "email": email,
                     "department": department,
                     "created_at": datetime.now(
                         timezone(timedelta(hours=7))

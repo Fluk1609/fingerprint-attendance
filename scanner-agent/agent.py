@@ -273,7 +273,10 @@ def authenticate_scanner_request():
     if origin and origin not in FRONTEND_ORIGINS:
         return jsonify({"success": False, "message": "Origin not allowed"}), 403
 
-    if request.path == "/api/scanner/pair" and request.method == "POST":
+    if request.path in {
+        "/api/scanner/pair",
+        "/api/scanner/health"
+    }:
         return None
 
     if not LOCAL_SESSION_TOKEN or time.time() >= LOCAL_SESSION_EXPIRES:

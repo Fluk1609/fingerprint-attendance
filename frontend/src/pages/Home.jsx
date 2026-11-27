@@ -2,6 +2,12 @@ import { Link } from "react-router-dom";
 
 const features = [
   {
+    to: "/student-profile",
+    icon: "🎓",
+    title: "Student Infomation & Attendance History",
+    description: "ดูข้อมูลและประวัติการเข้าเรียนของนักเรียน",
+  },
+  {
     to: "/checkin",
     icon: "👆",
     title: "Fingerprint Check-in",

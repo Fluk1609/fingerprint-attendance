@@ -9,6 +9,7 @@ function Users() {
   const [formData, setFormData] = useState({
     student_id: "",
     full_name: "",
+    email: "",
     department: "",
     section_id: "",
   });
@@ -205,6 +206,7 @@ function Users() {
         body: JSON.stringify({
           student_id: studentId,
           full_name: formData.full_name.trim(),
+          email: formData.email.trim().toLowerCase(),
           department: formData.department.trim(),
           section_id: formData.section_id,
         }),
@@ -223,6 +225,7 @@ function Users() {
       setFormData({
         student_id: "",
         full_name: "",
+        email: "",
         department: "",
         section_id: "",
       });
@@ -256,12 +259,12 @@ function Users() {
       const startData = restart
         ? await restartEnrollment(user.id)
         : await scannerRequest(
-            "/api/scanner/enroll/start",
-            {
-              method: "POST",
-              body: JSON.stringify({ user_id: user.id }),
-            }
-          );
+          "/api/scanner/enroll/start",
+          {
+            method: "POST",
+            body: JSON.stringify({ user_id: user.id }),
+          }
+        );
 
       for (let scan = 1; scan <= 3; scan += 1) {
         setEnrollScanCount(scan);
@@ -405,6 +408,7 @@ function Users() {
     return [
       user.student_id,
       user.full_name,
+      user.email,
       user.department,
       user.section_name,
       user.fingerprint_id ? "มีข้อมูล" : "ยังไม่ลงทะเบียน",
@@ -430,7 +434,7 @@ function Users() {
 
         <p className="hint">
           ไฟล์ Excel ต้องมีหัวคอลัมน์ student_id และ full_name
-          สามารถระบุ department และ section หรือ section_id เพิ่มเติมได้
+          สามารถระบุ email, department, section หรือ section_id เพิ่มเติมได้
         </p>
 
         <form
@@ -511,6 +515,22 @@ function Users() {
               value={formData.full_name}
               onChange={handleChange}
               required
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="email">
+              Email
+            </label>
+
+            <input
+              type="email"
+              id="email"
+              name="email"
+              placeholder="example@email.com"
+              value={formData.email}
+              onChange={handleChange}
+              autoComplete="email"
             />
           </div>
 
@@ -636,6 +656,7 @@ function Users() {
               <tr>
                 <th>รหัส</th>
                 <th>ชื่อ-นามสกุล</th>
+                <th>Email</th>
                 <th>หน่วยงาน/สาขา</th>
                 <th>Section</th>
                 <th>สถานะข้อมูล</th>
@@ -663,6 +684,9 @@ function Users() {
                   <tr key={user.id}>
                     <td data-label="รหัส">{user.student_id ?? "-"}</td>
                     <td data-label="ชื่อ-นามสกุล">{user.full_name ?? "-"}</td>
+                    <td data-label="Email">
+                      {user.email || "-"}
+                    </td>
                     <td data-label="หน่วยงาน/สาขา">{user.department ?? "-"}</td>
                     <td data-label="Section">{user.section_name ?? "-"}</td>
                     <td data-label="สถานะข้อมูล">{user.fingerprint_id ? "มีข้อมูล" : "ยังไม่ลงทะเบียน"}</td>
