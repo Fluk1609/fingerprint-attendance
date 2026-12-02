@@ -14,21 +14,39 @@ users_bp = Blueprint("users", __name__)
 @users_bp.route("/api/users", methods=["GET"])
 def get_users():
     try:
-        response = (
-            supabase.table("users")
-            .select("""
-                id,
-                student_id,
-                full_name,
-                email,
-                department,
-                fingerprint_id,
-                section_id,
-                created_at
-            """)
-            .order("student_id", desc=False)
-            .execute()
-        )
+        all_users = []
+        page_size = 1000
+        offset = 0
+
+        while True:
+            response = (
+                supabase.table("users")
+                .select("""
+                    id,
+                    student_no,
+                    student_id,
+                    prefix,
+                    first_name,
+                    last_name,
+                    full_name,
+                    email,
+                    department,
+                    fingerprint_id,
+                    section_id,
+                    created_at
+                """)
+                .order("student_id", desc=False)
+                .range(offset, offset + page_size - 1)
+                .execute()
+            )
+
+            batch = response.data or []
+            all_users.extend(batch)
+
+            if len(batch) < page_size:
+                break
+
+            offset += page_size
 
         sections_response = (
             supabase.table("sections")
@@ -44,16 +62,13 @@ def get_users():
             for section in sections
         }
 
-        users = []
-
-        for user in response.data or []:
+        for user in all_users:
             user["section_name"] = section_map.get(
                 str(user.get("section_id")),
                 "-"
             )
-            users.append(user)
 
-        return jsonify(users), 200
+        return jsonify(all_users), 200
 
     except Exception:
         current_app.logger.exception("Unable to retrieve users")
@@ -61,7 +76,6 @@ def get_users():
             "success": False,
             "message": "Unable to retrieve users"
         }), 500
-
 
 @users_bp.route("/api/sections", methods=["GET"])
 def get_sections():
@@ -86,7 +100,10 @@ def get_sections():
 @users_bp.route("/api/users", methods=["POST"])
 def create_user():
     payload = request.get_json(silent=True) or {}
-
+    student_no = payload.get("student_no")
+    prefix = str(payload.get("prefix") or "").strip()
+    first_name = str(payload.get("first_name") or "").strip()
+    last_name = str(payload.get("last_name") or "").strip()
     student_id = str(payload.get("student_id") or "").strip()
     full_name = str(payload.get("full_name") or "").strip()
     email = str(payload.get("email") or "").strip().lower() or None
@@ -185,7 +202,11 @@ def create_user():
         ).isoformat(timespec="seconds")
 
         user_data = {
+            "student_no": student_no,
             "student_id": student_id,
+            "prefix": prefix or None,
+            "first_name": first_name or None,
+            "last_name": last_name or None,
             "full_name": full_name,
             "email": email,
             "department": department or None,
@@ -416,19 +437,64 @@ def import_users_excel():
         if not header_values:
             raise ValueError("ไฟล์ Excel ไม่มีหัวคอลัมน์")
 
+        # รองรับ Header ภาษาไทยและภาษาอังกฤษ
+        aliases = {
+            "เลขที่": "student_no",
+            "student_no": "student_no",
+
+            "เลขนศ": "student_id",
+            "เลขนักศึกษา": "student_id",
+            "student_id": "student_id",
+
+            "คำนำหน้า": "prefix",
+            "prefix": "prefix",
+
+            "ชื่อ": "first_name",
+            "first_name": "first_name",
+
+            "นามสกุล": "last_name",
+            "last_name": "last_name",
+
+            "ชื่อ-นามสกุล": "full_name",
+            "full_name": "full_name",
+
+            "สาขา": "department",
+            "department": "department",
+
+            "กลุ่มเรียน": "section",
+            "section": "section",
+            "section_id": "section_id",
+
+            "email": "email"
+        }
+
         headers = [
-            str(value or "").strip().lower()
+            aliases.get(str(value or "").strip().lower(),
+                        str(value or "").strip().lower())
             for value in header_values
         ]
 
-        required = ["student_id", "full_name"]
+        required = ["student_id"]
 
-        missing = [column for column in required if column not in headers]
+        missing = [
+            column for column in required
+            if column not in headers
+        ]
 
         if missing:
             raise ValueError(
                 "ไม่พบคอลัมน์: " + ", ".join(missing)
             )
+
+        # ตรวจสอบว่ามีคอลัมน์ชื่อครบหรือไม่
+        if "full_name" not in headers:
+            if not all(
+                field in headers
+                for field in ["prefix", "first_name", "last_name"]
+            ):
+                raise ValueError(
+                    "ต้องมีคอลัมน์ คำนำหน้า ชื่อ และนามสกุล"
+                )
 
         section_response = (
             supabase.table("sections")
@@ -460,103 +526,133 @@ def import_users_excel():
             sheet.iter_rows(min_row=2, values_only=True),
             start=2
         ):
-            row = dict(zip(headers, values))
-
             if not any(value is not None for value in values):
                 continue
 
-            raw_student_id = row.get("student_id")
-            student_id = str(raw_student_id or "").strip()
-
-            if student_id.endswith(".0"):
-                student_id = student_id[:-2]
-
-            full_name = str(row.get("full_name") or "").strip()
-            department = str(row.get("department") or "").strip() or None
-
-            email = str(row.get("email") or "").strip().lower() or None
-
-            if email and not re.match(
-                r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$",
-                email
-            ):
-                result["skipped"] += 1
-                result["errors"].append({
-                    "row": row_number,
-                    "message": "รูปแบบ Email ไม่ถูกต้อง"
-                })
-                continue
-
-            if not student_id or not full_name:
-                result["skipped"] += 1
-                result["errors"].append({
-                    "row": row_number,
-                    "message": "กรุณาระบุ student_id และ full_name"
-                })
-                continue
-
-            if not student_id.isdigit():
-                result["skipped"] += 1
-                result["errors"].append({
-                    "row": row_number,
-                    "message": "student_id ต้องเป็นตัวเลข"
-                })
-                continue
-
-            if student_id in seen_student_ids:
-                result["skipped"] += 1
-                result["errors"].append({
-                    "row": row_number,
-                    "message": f"student_id {student_id} ซ้ำในไฟล์"
-                })
-                continue
-
-            seen_student_ids.add(student_id)
-
-            # Resolve Section by ID or name
-            section_id = None
-            raw_section_id = row.get("section_id")
-            raw_section_name = str(row.get("section") or "").strip()
-
-            if raw_section_id not in (None, ""):
-                section_text = str(raw_section_id).strip()
-
-                if section_text.endswith(".0"):
-                    section_text = section_text[:-2]
-
-                if section_text not in valid_section_ids:
-                    result["skipped"] += 1
-                    result["errors"].append({
-                        "row": row_number,
-                        "message": f"ไม่พบ Section ID: {section_text}"
-                    })
-                    continue
-
-                section_id = int(section_text)
-
-            elif raw_section_name:
-                normalized_name = raw_section_name.casefold()
-
-                if normalized_name.startswith("section "):
-                    normalized_name = normalized_name[len("section "):].strip()
-
-                matched_id = section_map.get(normalized_name)
-
-                # รองรับชื่อ Section แบบเต็ม เช่น Section 1
-                if matched_id is None:
-                    matched_id = section_map.get(raw_section_name.casefold())
-
-                if matched_id is None:
-                    result["skipped"] += 1
-                    result["errors"].append({
-                        "row": row_number,
-                        "message": f"ไม่พบ Section: {raw_section_name}"
-                    })
-                    continue
-
-                section_id = matched_id
+            row = dict(zip(headers, values))
 
             try:
+                # Student Number
+                raw_student_no = row.get("student_no")
+                student_no = None
+
+                if raw_student_no not in (None, ""):
+                    student_no = int(float(raw_student_no))
+
+                    if student_no < 1:
+                        raise ValueError("เลขที่ต้องมากกว่า 0")
+
+                # Student ID
+                student_id = str(
+                    row.get("student_id") or ""
+                ).strip()
+
+                if student_id.endswith(".0"):
+                    student_id = student_id[:-2]
+
+                if not student_id:
+                    raise ValueError("กรุณาระบุรหัสนักศึกษา")
+
+                if student_id in seen_student_ids:
+                    raise ValueError(
+                        f"รหัสนักศึกษา {student_id} ซ้ำในไฟล์"
+                    )
+
+                seen_student_ids.add(student_id)
+
+                # Name
+                prefix = str(row.get("prefix") or "").strip()
+                first_name = str(
+                    row.get("first_name") or ""
+                ).strip()
+                last_name = str(
+                    row.get("last_name") or ""
+                ).strip()
+
+                full_name = str(
+                    row.get("full_name") or ""
+                ).strip()
+
+                if not full_name:
+                    if not first_name or not last_name:
+                        raise ValueError(
+                            "กรุณาระบุชื่อและนามสกุล"
+                        )
+
+                    full_name = " ".join(
+                        part for part in [
+                            prefix,
+                            first_name,
+                            last_name
+                        ] if part
+                    )
+
+                # Department
+                department = str(
+                    row.get("department") or ""
+                ).strip() or None
+
+                email = str(
+                    row.get("email") or ""
+                ).strip().lower() or None
+
+                if email and not re.match(
+                    r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$",
+                    email
+                ):
+                    raise ValueError("รูปแบบ Email ไม่ถูกต้อง")
+
+                # Resolve Section
+                section_id = None
+
+                raw_section_id = row.get("section_id")
+                raw_section_name = str(
+                    row.get("section") or ""
+                ).strip()
+
+                if raw_section_id not in (None, ""):
+                    section_text = str(
+                        raw_section_id
+                    ).strip()
+
+                    if section_text.endswith(".0"):
+                        section_text = section_text[:-2]
+
+                    if section_text not in valid_section_ids:
+                        raise ValueError(
+                            f"ไม่พบ Section ID: {section_text}"
+                        )
+
+                    section_id = int(section_text)
+
+                elif raw_section_name:
+                    normalized_name = raw_section_name.casefold()
+
+                    matched_id = section_map.get(normalized_name)
+
+                    if matched_id is None:
+                        raise ValueError(
+                            f"ไม่พบ Section: {raw_section_name}"
+                        )
+
+                    section_id = matched_id
+
+                # Prepare user data
+                user_data = {
+                    "student_no": student_no,
+                    "student_id": student_id,
+                    "prefix": prefix or None,
+                    "first_name": first_name or None,
+                    "last_name": last_name or None,
+                    "full_name": full_name,
+                    "department": department,
+                    "email": email
+                }
+
+                if section_id is not None:
+                    user_data["section_id"] = section_id
+
+                # Check existing student
                 existing = (
                     supabase.table("users")
                     .select("id")
@@ -566,52 +662,35 @@ def import_users_excel():
                 )
 
                 if existing.data:
-                    update_data = {
-                        "full_name": full_name,
-                        "department": department,
-                        "email": email
-                    }
-
-                    if section_id is not None:
-                        update_data["section_id"] = section_id
-
+                    # ไม่แก้ไข fingerprint_id และ fingerprint_template
                     supabase.table("users").update(
-                        update_data
+                        user_data
                     ).eq(
                         "id", existing.data[0]["id"]
                     ).execute()
 
                     result["updated"] += 1
-                    continue
 
-                # Import เฉพาะข้อมูลพื้นฐาน ไม่กำหนด fingerprint_id จาก student_id
-                from datetime import datetime, timezone, timedelta
+                else:
+                    from datetime import datetime, timezone, timedelta
 
-                user_data = {
-                    "student_id": student_id,
-                    "full_name": full_name,
-                    "email": email,
-                    "department": department,
-                    "created_at": datetime.now(
+                    user_data["created_at"] = datetime.now(
                         timezone(timedelta(hours=7))
                     ).isoformat(timespec="seconds")
-                }
 
-                if section_id is not None:
-                    user_data["section_id"] = section_id
+                    supabase.table("users").insert(
+                        user_data
+                    ).execute()
 
-                supabase.table("users").insert(user_data).execute()
-
-                result["inserted"] += 1
+                    result["inserted"] += 1
 
             except Exception as exc:
-                current_app.logger.exception(
-                    "Import user row %s failed", row_number
-                )
-
                 result["skipped"] += 1
                 result["errors"].append({
                     "row": row_number,
+                    "student_id": str(
+                        row.get("student_id") or ""
+                    ),
                     "message": str(exc)
                 })
 
@@ -629,6 +708,7 @@ def import_users_excel():
 
     except Exception:
         current_app.logger.exception("Unable to import users")
+
         return jsonify({
             "success": False,
             "message": "ไม่สามารถ Import ผู้ใช้ได้"

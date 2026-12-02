@@ -7,7 +7,11 @@ const API_BASE_URL = (
 
 function Users() {
   const [formData, setFormData] = useState({
+    student_no: "",
     student_id: "",
+    prefix: "",
+    first_name: "",
+    last_name: "",
     full_name: "",
     email: "",
     department: "",
@@ -181,9 +185,10 @@ function Users() {
 
     if (
       !formData.student_id.trim() ||
-      !formData.full_name.trim()
+      !formData.first_name.trim() ||
+      !formData.last_name.trim()
     ) {
-      setFormMessage("กรุณากรอกรหัสนักศึกษาและชื่อ-นามสกุล");
+      setFormMessage("กรุณากรอกรหัสนักศึกษา ชื่อ และนามสกุล");
       return;
     }
 
@@ -198,14 +203,26 @@ function Users() {
 
       const studentId = formData.student_id.trim();
 
+      const fullName = [
+        formData.prefix.trim(),
+        formData.first_name.trim(),
+        formData.last_name.trim(),
+      ]
+        .filter(Boolean)
+        .join(" ");
+
       const response = await fetch(`${API_BASE_URL}/api/users`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          student_no: formData.student_no,
           student_id: studentId,
-          full_name: formData.full_name.trim(),
+          prefix: formData.prefix.trim(),
+          first_name: formData.first_name.trim(),
+          last_name: formData.last_name.trim(),
+          full_name: fullName,
           email: formData.email.trim().toLowerCase(),
           department: formData.department.trim(),
           section_id: formData.section_id,
@@ -215,15 +232,15 @@ function Users() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.message || "ไม่สามารถบันทึกผู้ใช้ได้"
-        );
+        throw new Error(data.message || "ไม่สามารถบันทึกผู้ใช้ได้");
       }
 
-      setFormMessage("");
-
       setFormData({
+        student_no: "",
         student_id: "",
+        prefix: "",
+        first_name: "",
+        last_name: "",
         full_name: "",
         email: "",
         department: "",
@@ -238,9 +255,7 @@ function Users() {
       });
     } catch (err) {
       console.error("Create user error:", err);
-      setFormMessage(
-        err.message || "เกิดข้อผิดพลาดในการบันทึก"
-      );
+      setFormMessage(err.message || "เกิดข้อผิดพลาดในการบันทึก");
     } finally {
       setSaving(false);
     }
@@ -406,13 +421,19 @@ function Users() {
     if (!keyword) return true;
 
     return [
+      user.student_no,
       user.student_id,
+      user.prefix,
+      user.first_name,
+      user.last_name,
       user.full_name,
       user.email,
       user.department,
       user.section_name,
       user.fingerprint_id ? "มีข้อมูล" : "ยังไม่ลงทะเบียน",
-    ].some((value) => String(value ?? "").toLowerCase().includes(keyword));
+    ].some((value) =>
+      String(value ?? "").toLowerCase().includes(keyword)
+    );
   });
 
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE));
@@ -433,8 +454,9 @@ function Users() {
         <h2>นำเข้ารายชื่อจาก Excel</h2>
 
         <p className="hint">
-          ไฟล์ Excel ต้องมีหัวคอลัมน์ student_id และ full_name
-          สามารถระบุ email, department, section หรือ section_id เพิ่มเติมได้
+          รองรับไฟล์ Excel ที่มีคอลัมน์ เลขที่, เลขนศ, คำนำหน้า,
+          ชื่อ, นามสกุล, สาขา และกลุ่มเรียน
+          รวมถึงรูปแบบ Header ภาษาอังกฤษเดิม
         </p>
 
         <form
@@ -503,34 +525,59 @@ function Users() {
           </div>
 
           <div className="field">
-            <label htmlFor="full_name">
-              ชื่อ-นามสกุล
-            </label>
+            <label htmlFor="student_no">เลขที่</label>
+            <input
+              type="number"
+              id="student_no"
+              name="student_no"
+              placeholder="เลขที่ในกลุ่มเรียน"
+              value={formData.student_no}
+              onChange={handleChange}
+            />
+          </div>
 
+          <div className="field">
+            <label htmlFor="prefix">คำนำหน้า</label>
+            <select
+              id="prefix"
+              name="prefix"
+              value={formData.prefix}
+              onChange={handleChange}
+            >
+              <option value="">-- เลือกคำนำหน้า --</option>
+              <option value="นาย">นาย</option>
+              <option value="นางสาว">นางสาว</option>
+              <option value="นาง">นาง</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="first_name">
+              ชื่อ <span style={{ color: "red" }}>*</span>
+            </label>
             <input
               type="text"
-              id="full_name"
-              name="full_name"
-              placeholder="ชื่อ-นามสกุล"
-              value={formData.full_name}
+              id="first_name"
+              name="first_name"
+              placeholder="ชื่อ"
+              value={formData.first_name}
               onChange={handleChange}
               required
             />
           </div>
 
           <div className="field">
-            <label htmlFor="email">
-              Email
+            <label htmlFor="last_name">
+              นามสกุล <span style={{ color: "red" }}>*</span>
             </label>
-
             <input
-              type="email"
-              id="email"
-              name="email"
-              placeholder="example@email.com"
-              value={formData.email}
+              type="text"
+              id="last_name"
+              name="last_name"
+              placeholder="นามสกุล"
+              value={formData.last_name}
               onChange={handleChange}
-              autoComplete="email"
+              required
             />
           </div>
 
@@ -654,12 +701,14 @@ function Users() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>รหัส</th>
-                <th>ชื่อ-นามสกุล</th>
-                <th>Email</th>
-                <th>หน่วยงาน/สาขา</th>
-                <th>Section</th>
-                <th>สถานะข้อมูล</th>
+                <th>เลขที่</th>
+                <th>รหัสนักศึกษา</th>
+                <th>คำนำหน้า</th>
+                <th>ชื่อ</th>
+                <th>นามสกุล</th>
+                <th>สาขา</th>
+                <th>กลุ่มเรียน</th>
+                <th>สถานะลายนิ้วมือ</th>
                 <th>ลงทะเบียนเมื่อ</th>
                 <th>จัดการ</th>
                 <th></th>
@@ -669,26 +718,26 @@ function Users() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="8" className="empty">
+                  <td colSpan="10" className="empty">
                     กำลังโหลดข้อมูล...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="empty">
+                  <td colSpan="10" className="empty">
                     ยังไม่มีผู้ใช้ในระบบ
                   </td>
                 </tr>
               ) : (
                 paginatedUsers.map((user) => (
                   <tr key={user.id}>
-                    <td data-label="รหัส">{user.student_id ?? "-"}</td>
-                    <td data-label="ชื่อ-นามสกุล">{user.full_name ?? "-"}</td>
-                    <td data-label="Email">
-                      {user.email || "-"}
-                    </td>
-                    <td data-label="หน่วยงาน/สาขา">{user.department ?? "-"}</td>
-                    <td data-label="Section">{user.section_name ?? "-"}</td>
+                    <td data-label="เลขที่">{user.student_no ?? "-"}</td>
+                    <td data-label="รหัสนักศึกษา">{user.student_id ?? "-"}</td>
+                    <td data-label="คำนำหน้า">{user.prefix ?? "-"}</td>
+                    <td data-label="ชื่อ">{user.first_name ?? "-"}</td>
+                    <td data-label="นามสกุล">{user.last_name ?? "-"}</td>
+                    <td data-label="สาขา">{user.department ?? "-"}</td>
+                    <td data-label="กลุ่มเรียน">{user.section_name ?? "-"}</td>
                     <td data-label="สถานะข้อมูล">{user.fingerprint_id ? "มีข้อมูล" : "ยังไม่ลงทะเบียน"}</td>
                     <td data-label="ลงทะเบียนเมื่อ">{formatDate(user.created_at)}</td>
 

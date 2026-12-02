@@ -6,3 +6,4 @@ gunicorn
 tzdata
 openpyxl
 requests
+Authlib
