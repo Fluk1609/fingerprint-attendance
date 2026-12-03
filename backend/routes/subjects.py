@@ -1,3 +1,4 @@
+from services.admin_auth import admin_required
 
 from flask import Blueprint, jsonify, request
 from config.database import supabase
@@ -71,6 +72,7 @@ def get_subjects():
 # =========================================================
 
 @subjects_bp.route("/api/subjects", methods=["POST"])
+@admin_required
 def create_subject():
     payload = request.get_json(silent=True) or {}
 
@@ -211,6 +213,7 @@ def create_subject():
     "/api/subjects/<int:subject_id>",
     methods=["PUT"]
 )
+@admin_required
 def update_subject(subject_id):
     payload = request.get_json(silent=True) or {}
 
@@ -369,6 +372,7 @@ def update_subject(subject_id):
     "/api/subjects/<int:subject_id>",
     methods=["DELETE"]
 )
+@admin_required
 def delete_subject(subject_id):
     try:
         existing = (
@@ -538,6 +542,7 @@ def parse_class_days(value):
     "/api/subjects/import",
     methods=["POST"]
 )
+@admin_required
 def import_subjects_excel():
     file = request.files.get("subject_file")
 

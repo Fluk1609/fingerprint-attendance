@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { adminFetch } from "../services/admin-auth.service";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || ""
@@ -211,7 +212,7 @@ function Subjects() {
       const formData = new FormData();
       formData.append("subject_file", excelFile);
 
-      const response = await fetch(
+      const response = await adminFetch(
         `${API_BASE_URL}/api/subjects/import`,
         {
           method: "POST",
@@ -303,7 +304,7 @@ function Subjects() {
       setSaving(true);
       setFormMessage("");
 
-      const response = await fetch(
+      const response = await adminFetch(
         editingId
           ? `${API_BASE_URL}/api/subjects/${editingId}`
           : `${API_BASE_URL}/api/subjects`,
@@ -387,7 +388,7 @@ function Subjects() {
       setError("");
       setFormMessage("");
 
-      const response = await fetch(
+      const response = await adminFetch(
         `${API_BASE_URL}/api/subjects/${subject.id}`,
         {
           method: "DELETE",

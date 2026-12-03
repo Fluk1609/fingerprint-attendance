@@ -1,7 +1,6 @@
 import os
 import requests
-from dotenv import load_dotenv
-load_dotenv()
+
 from flask import Flask, jsonify, request, make_response
 from flask_cors import CORS
 from config.database import supabase
@@ -10,52 +9,34 @@ from routes.users import users_bp
 from routes.subjects import subjects_bp
 from routes.semesters import semesters_bp
 from routes.reports import reports_bp
-from routes.student_portal import student_portal_bp
+from routes.admin_auth import admin_auth_bp
 app = Flask(__name__)
+app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
-CORS(app, resources={
-    r"/api/student-portal/*": {
-        "origins": [
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "https://student.fingerprint-attendance.app"
-        ],
-        "supports_credentials": True
+CORS(
+    app,
+    resources={
+        r"/api/*": {
+            "origins": [
+                "https://fingerprint-attendance.app",
+                "https://fingerprint-attendances.vercel.app",
+                "https://fingerprint-attendance-seven.vercel.app",
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+            ]
+        }
     },
-    r"/api/*": {
-        "origins": [
-            "https://fingerprint-attendance.app",
-            "https://fingerprint-attendances.vercel.app",
-            "https://fingerprint-attendance-seven.vercel.app",
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-        ]
-    }
-})
+    supports_credentials=True
+)
+SCANNER_AGENT_URL = os.getenv("SCANNER_AGENT_URL", "").rstrip("/")
 SCANNER_AGENT_URL = os.getenv("SCANNER_AGENT_URL", "").rstrip("/")
 SCANNER_PROXY_TOKEN = os.getenv("SCANNER_PROXY_TOKEN", "")
-app.secret_key = os.getenv("FLASK_SECRET_KEY")
-
-app.secret_key = os.getenv("FLASK_SECRET_KEY")
-
-# if not app.secret_key:
-#     raise RuntimeError("FLASK_SECRET_KEY is required")
-
-app.config.update(
-    SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SECURE=os.getenv("FLASK_ENV") == "production",
-    SESSION_COOKIE_SAMESITE="Lax",
-    STUDENT_FRONTEND_URL=os.getenv(
-        "STUDENT_FRONTEND_URL",
-        "http://localhost:5173"
-    )
-)
 app.register_blueprint(checkin_bp)
 app.register_blueprint(users_bp)
 app.register_blueprint(subjects_bp)
 app.register_blueprint(semesters_bp)
 app.register_blueprint(reports_bp)
-app.register_blueprint(student_portal_bp)
+app.register_blueprint(admin_auth_bp)
 
 @app.route("/api/health", methods=["GET"])
 def health_check():

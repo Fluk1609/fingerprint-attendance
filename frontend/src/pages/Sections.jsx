@@ -1,4 +1,5 @@
 
+import { adminFetch } from "../services/admin-auth.service";
 import { useCallback, useEffect, useState } from "react";
 
 const API_BASE_URL = (
@@ -66,7 +67,7 @@ function Sections() {
       setSaving(true);
       setFormMessage("");
 
-      const response = await fetch(`${API_BASE_URL}/api/sections`, {
+      const response = await adminFetch(`${API_BASE_URL}/api/sections`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -123,7 +124,7 @@ function Sections() {
       setError("");
       setFormMessage("");
 
-      const response = await fetch(
+      const response = await adminFetch(
         `${API_BASE_URL}/api/sections/${section.id}`,
         {
           method: "DELETE",

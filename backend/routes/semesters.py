@@ -1,3 +1,4 @@
+from services.admin_auth import admin_required
 
 from flask import Blueprint, jsonify, request, current_app
 from datetime import date
@@ -147,6 +148,7 @@ def get_active_semester():
 # =========================================================
 
 @semesters_bp.route("/api/semesters", methods=["POST"])
+@admin_required
 def create_semester():
     payload = request.get_json(silent=True) or {}
 
@@ -196,6 +198,7 @@ def create_semester():
     "/api/semesters/<int:semester_id>",
     methods=["PUT"]
 )
+@admin_required
 def update_semester(semester_id):
     payload = request.get_json(silent=True) or {}
 
@@ -257,6 +260,7 @@ def update_semester(semester_id):
     "/api/semesters/<int:semester_id>/activate",
     methods=["PUT"]
 )
+@admin_required
 def activate_semester(semester_id):
     try:
         existing = get_semester(semester_id)
@@ -302,6 +306,7 @@ def activate_semester(semester_id):
     "/api/semesters/<int:semester_id>/close",
     methods=["PUT"]
 )
+@admin_required
 def close_semester(semester_id):
     try:
         existing = get_semester(semester_id)
@@ -347,6 +352,7 @@ def close_semester(semester_id):
     "/api/semesters/<int:semester_id>",
     methods=["DELETE"]
 )
+@admin_required
 def delete_semester(semester_id):
     try:
         existing = get_semester(semester_id)

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { adminFetch } from "../services/admin-auth.service";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || ""
@@ -109,7 +110,7 @@ function Semesters() {
                 ? `${API_BASE_URL}/api/semesters/${editingId}`
                 : `${API_BASE_URL}/api/semesters`;
 
-            const response = await fetch(url, {
+            const response = await adminFetch(url, {
                 method: editingId ? "PUT" : "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -216,7 +217,7 @@ function Semesters() {
             setError("");
             setMessage("");
 
-            const response = await fetch(
+            const response = await adminFetch(
                 `${API_BASE_URL}${action.url}`,
                 { method: action.method }
             );

@@ -1,3 +1,4 @@
+from services.admin_auth import admin_required
 import re
 import os
 import secrets
@@ -77,6 +78,7 @@ def get_users():
             "message": "Unable to retrieve users"
         }), 500
 
+
 @users_bp.route("/api/sections", methods=["GET"])
 def get_sections():
     try:
@@ -98,6 +100,7 @@ def get_sections():
 
 
 @users_bp.route("/api/users", methods=["POST"])
+@admin_required
 def create_user():
     payload = request.get_json(silent=True) or {}
     student_no = payload.get("student_no")
@@ -254,6 +257,7 @@ def create_user():
         }), 500
 
 @users_bp.route("/api/users/<int:user_id>", methods=["DELETE"])
+@admin_required
 def delete_user(user_id):
     try:
         existing = (
@@ -296,6 +300,7 @@ def delete_user(user_id):
 
 
 @users_bp.route("/api/sections", methods=["POST"])
+@admin_required
 def create_section():
     payload = request.get_json(silent=True) or {}
     name = str(payload.get("name") or "").strip()
@@ -346,6 +351,7 @@ def create_section():
 
 
 @users_bp.route("/api/sections/<int:section_id>", methods=["DELETE"])
+@admin_required
 def delete_section(section_id):
     try:
         # ตรวจสอบว่ามีผู้ใช้งานอยู่ใน Section นี้หรือไม่
@@ -403,6 +409,7 @@ def delete_section(section_id):
 
 
 @users_bp.route("/api/users/import", methods=["POST"])
+@admin_required
 def import_users_excel():
     file = request.files.get("excel_file")
 

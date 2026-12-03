@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { scannerRequest, restartEnrollment } from "../services/scanner-agent.service";
+import { adminFetch } from "../services/admin-auth.service";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || ""
@@ -120,7 +121,7 @@ function Users() {
       const formData = new FormData();
       formData.append("excel_file", excelFile);
 
-      const response = await fetch(
+      const response = await adminFetch(
         `${API_BASE_URL}/api/users/import`,
         {
           method: "POST",
@@ -211,7 +212,7 @@ function Users() {
         .filter(Boolean)
         .join(" ");
 
-      const response = await fetch(`${API_BASE_URL}/api/users`, {
+      const response = await adminFetch(`${API_BASE_URL}/api/users`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -264,6 +265,11 @@ function Users() {
   // Enroll fingerprint through the local Scanner Agent.
   // If another enrollment is active, ask before clearing it and starting over.
   const handleEnroll = async (user, restart = false) => {
+    const enrolledUser = user;
+    const shouldRestart = restart;
+    const session = await adminFetch(`${API_BASE_URL}/api/admin/auth/me`, { method: "GET" });
+    if (!session.ok) return;
+    user = enrolledUser; restart = shouldRestart;
     if (enrollingUserId !== null) return;
 
     try {
@@ -372,7 +378,7 @@ function Users() {
       setError("");
       setFormMessage("");
 
-      const response = await fetch(
+      const response = await adminFetch(
         `${API_BASE_URL}/api/users/${user.id}`,
         {
           method: "DELETE",

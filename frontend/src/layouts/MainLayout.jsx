@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { useAdminAuth } from "../auth/AdminAuthProvider";
 import {
   clearScannerSession,
   getScannerHealth,
@@ -9,6 +10,7 @@ import {
 } from "../services/scanner-agent.service";
 
 function MainLayout() {
+  const { admin, logout, openLogin } = useAdminAuth();
   const [pairingCode, setPairingCode] = useState("");
   const [scannerState, setScannerState] = useState("checking");
   const [scannerMessage, setScannerMessage] = useState("กำลังตรวจสอบ Scanner Agent...");
@@ -140,7 +142,10 @@ function MainLayout() {
           )}
         </section>
 
-        <Outlet />
+        <div className="admin-session-bar">
+        {admin ? <><span>Admin: {admin.full_name || admin.username}</span><button type="button" className="btn-secondary" onClick={logout}>ออกจากระบบ</button></> : <button type="button" className="btn-secondary" onClick={openLogin}>Admin Login</button>}
+      </div>
+      <Outlet />
       </main>
     </>
   );
