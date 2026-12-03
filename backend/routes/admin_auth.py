@@ -18,13 +18,13 @@ admin_auth_bp = Blueprint("admin_auth", __name__)
 
 
 def cookie_options():
-    is_production = os.getenv("FLASK_ENV", "").lower() == "production"
+    is_production = os.getenv("RENDER") == "true"
 
     return {
         "httponly": True,
         "secure": is_production,
         "samesite": "None" if is_production else "Lax",
-        "path": "/"
+        "path": "/",
     }
 
 
