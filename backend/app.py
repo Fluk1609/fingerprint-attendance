@@ -38,8 +38,8 @@ app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
-if not app.secret_key:
-    raise RuntimeError("FLASK_SECRET_KEY is required")
+# if not app.secret_key:
+#     raise RuntimeError("FLASK_SECRET_KEY is required")
 
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
