@@ -182,26 +182,57 @@ def api_fingerprint_templates():
     try:
         response = (
             supabase.table("users")
-            .select("id, fingerprint_id, fingerprint_template")
-            .not_.is_("fingerprint_template", "null")
+            .select(
+                "id, fingerprint_id, fingerprint_template, "
+                "fingerprint_id_backup, fingerprint_template_backup"
+            )
+            .or_(
+                "fingerprint_template.not.is.null,"
+                "fingerprint_template_backup.not.is.null"
+            )
             .execute()
         )
+
         templates = []
         for row in response.data or []:
-            template = row.get("fingerprint_template")
-            fingerprint_id = row.get("fingerprint_id") or row.get("id")
-            if not template or fingerprint_id is None:
-                continue
-            try:
-                numeric_id = int(fingerprint_id)
-            except (TypeError, ValueError):
-                current_app.logger.warning("Invalid fingerprint_id for user id=%s", row.get("id"))
-                continue
-            templates.append({
-                "user_id": row.get("id"),
-                "fingerprint_id": numeric_id,
-                "template": template
-            })
+            user_id = row.get("id")
+
+            # Keep both enrolled fingerprints linked to the same user.
+            fingerprint_pairs = (
+                (
+                    row.get("fingerprint_id") or user_id,
+                    row.get("fingerprint_template"),
+                    "primary"
+                ),
+                (
+                    row.get("fingerprint_id_backup"),
+                    row.get("fingerprint_template_backup"),
+                    "backup"
+                )
+            )
+
+            for fingerprint_id, template, fingerprint_type in fingerprint_pairs:
+                if not template or fingerprint_id is None:
+                    continue
+
+                try:
+                    numeric_id = int(fingerprint_id)
+                    if numeric_id < 0:
+                        raise ValueError("Fingerprint ID must not be negative")
+                except (TypeError, ValueError):
+                    current_app.logger.warning(
+                        "Invalid %s fingerprint_id for user id=%s",
+                        fingerprint_type,
+                        user_id
+                    )
+                    continue
+
+                templates.append({
+                    "user_id": user_id,
+                    "fingerprint_id": numeric_id,
+                    "fingerprint_type": fingerprint_type,
+                    "template": template
+                })
         return jsonify({"success": True, "templates": templates, "count": len(templates)}), 200
     except Exception:
         current_app.logger.exception("Unable to retrieve fingerprint templates")
@@ -224,18 +255,36 @@ def api_record_checkin():
         return jsonify({"success": False, "message": "fingerprint_id ไม่ถูกต้อง"}), 400
 
     try:
+        # A matched scanner ID can belong to either the primary or backup
+        # fingerprint column. Both resolve to the same users.id.
         user_response = (
             supabase.table("users")
             .select(
                 "id, student_id, full_name, department, "
-                "fingerprint_id, section_id"
+                "fingerprint_id, fingerprint_id_backup, section_id"
             )
             .eq("fingerprint_id", fingerprint_id)
             .limit(1)
             .execute()
         )
+
         if not user_response.data:
-            return jsonify({"success": False, "message": "ไม่พบผู้ใช้ที่ตรงกับลายนิ้วมือนี้"}), 404
+            user_response = (
+                supabase.table("users")
+                .select(
+                    "id, student_id, full_name, department, "
+                    "fingerprint_id, fingerprint_id_backup, section_id"
+                )
+                .eq("fingerprint_id_backup", fingerprint_id)
+                .limit(1)
+                .execute()
+            )
+
+        if not user_response.data:
+            return jsonify({
+                "success": False,
+                "message": "ไม่พบผู้ใช้ที่ตรงกับลายนิ้วมือนี้"
+            }), 404
 
         user = user_response.data[0]
         now = datetime.now(THAI_TZ)

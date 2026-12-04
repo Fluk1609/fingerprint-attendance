@@ -33,6 +33,7 @@ def get_users():
                     email,
                     department,
                     fingerprint_id,
+                    fingerprint_id_backup,
                     section_id,
                     created_at
                 """)
@@ -157,21 +158,22 @@ def create_user():
                 "message": "รหัสนักศึกษานี้มีอยู่ในระบบแล้ว"
             }), 409
 
-        # Check duplicate fingerprint ID
+        # Check duplicate fingerprint ID in both primary and backup columns
         if fingerprint_id:
-            existing_fingerprint = (
-                supabase.table("users")
-                .select("id")
-                .eq("fingerprint_id", fingerprint_id)
-                .limit(1)
-                .execute()
-            )
+            for column in ("fingerprint_id", "fingerprint_id_backup"):
+                existing_fingerprint = (
+                    supabase.table("users")
+                    .select("id")
+                    .eq(column, fingerprint_id)
+                    .limit(1)
+                    .execute()
+                )
 
-            if existing_fingerprint.data:
-                return jsonify({
-                    "success": False,
-                    "message": "รหัสลายนิ้วมือนี้มีผู้ใช้งานแล้ว"
-                }), 409
+                if existing_fingerprint.data:
+                    return jsonify({
+                        "success": False,
+                        "message": "รหัสลายนิ้วมือนี้มีผู้ใช้งานแล้ว"
+                    }), 409
 
         # Validate Section
         section_id = None
@@ -243,6 +245,7 @@ def create_user():
                 "email": user.get("email"),
                 "department": user.get("department"),
                 "fingerprint_id": user.get("fingerprint_id"),
+                "fingerprint_id_backup": user.get("fingerprint_id_backup"),
                 "section_id": user.get("section_id"),
                 "created_at": user.get("created_at")
             }
@@ -740,6 +743,16 @@ def save_user_fingerprint(user_id):
     payload = request.get_json(silent=True) or {}
     template_base64 = str(payload.get("template") or "").strip()
 
+    fingerprint_type = str(
+        payload.get("fingerprint_type") or "primary"
+    ).strip().lower()
+
+    if fingerprint_type not in ("primary", "backup"):
+        return jsonify({
+            "success": False,
+            "message": "fingerprint_type ต้องเป็น primary หรือ backup"
+        }), 400
+
     if not template_base64 or len(template_base64) > 20000:
         return jsonify({"success": False, "message": "Fingerprint Template ไม่ถูกต้อง"}), 400
 
@@ -754,7 +767,7 @@ def save_user_fingerprint(user_id):
     try:
         existing = (
             supabase.table("users")
-            .select("id")
+            .select("id, fingerprint_id, fingerprint_id_backup")
             .eq("id", user_id)
             .limit(1)
             .execute()
@@ -762,26 +775,56 @@ def save_user_fingerprint(user_id):
         if not existing.data:
             return jsonify({"success": False, "message": "ไม่พบนักศึกษาที่ต้องการลงทะเบียน"}), 404
 
-        if user_id > 2147483647:
-            return jsonify({"success": False, "message": "User ID เกินขอบเขตที่ Scanner SDK รองรับ"}), 400
+        if user_id < 1 or user_id > 2147483647:
+            return jsonify({
+                "success": False,
+                "message": "User ID อยู่นอกขอบเขตที่ Scanner SDK รองรับ"
+            }), 400
 
-        fingerprint_id = str(user_id)
-        duplicate = (
-            supabase.table("users")
-            .select("id")
-            .eq("fingerprint_id", fingerprint_id)
-            .neq("id", user_id)
-            .limit(1)
-            .execute()
-        )
-        if duplicate.data:
-            return jsonify({"success": False, "message": "Fingerprint ID นี้ถูกใช้งานแล้ว"}), 409
+        if fingerprint_type == "primary":
+            fingerprint_id = str(user_id)
+            id_column = "fingerprint_id"
+            other_id_column = "fingerprint_id_backup"
+            template_column = "fingerprint_template"
+        else:
+            backup_id = 1000000000 + user_id
+
+            if backup_id > 2147483647:
+                return jsonify({
+                    "success": False,
+                    "message": "Backup Fingerprint ID เกินขอบเขตที่ Scanner SDK รองรับ"
+                }), 400
+
+            fingerprint_id = str(backup_id)
+            id_column = "fingerprint_id_backup"
+            other_id_column = "fingerprint_id"
+            template_column = "fingerprint_template_backup"
+
+        # Prevent collisions with another user's primary/backup ID,
+        # and prevent a user's primary and backup IDs from being identical.
+        for column in ("fingerprint_id", "fingerprint_id_backup"):
+            duplicate = (
+                supabase.table("users")
+                .select("id")
+                .eq(column, fingerprint_id)
+                .limit(1)
+                .execute()
+            )
+
+            if duplicate.data:
+                duplicate_user_id = duplicate.data[0]["id"]
+
+                if duplicate_user_id != user_id or column == other_id_column:
+                    return jsonify({
+                        "success": False,
+                        "message": "Fingerprint ID นี้ถูกใช้งานแล้ว"
+                    }), 409
 
         updated = (
             supabase.table("users")
             .update({
-                "fingerprint_id": fingerprint_id,
-                "fingerprint_template": template_base64
+                id_column: fingerprint_id,
+                template_column: template_base64
             })
             .eq("id", user_id)
             .execute()
@@ -791,9 +834,14 @@ def save_user_fingerprint(user_id):
 
         return jsonify({
             "success": True,
-            "message": "ลงทะเบียนลายนิ้วมือสำเร็จ",
+            "message": (
+                "ลงทะเบียนลายนิ้วมือสำเร็จ"
+                if fingerprint_type == "primary"
+                else "ลงทะเบียนลายนิ้วมือสำรองสำเร็จ"
+            ),
             "user_id": user_id,
-            "fingerprint_id": fingerprint_id
+            "fingerprint_id": fingerprint_id,
+            "fingerprint_type": fingerprint_type
         }), 200
 
     except Exception:

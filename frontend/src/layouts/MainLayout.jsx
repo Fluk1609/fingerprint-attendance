@@ -2,40 +2,33 @@ import { useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAdminAuth } from "../auth/AdminAuthProvider";
 import {
-  clearScannerSession,
   getScannerHealth,
-  getScannerSession,
-  pairScanner,
-  unpairScanner,
 } from "../services/scanner-agent.service";
 
 function MainLayout() {
   const { admin, logout, openLogin } = useAdminAuth();
-  const [pairingCode, setPairingCode] = useState("");
   const [scannerState, setScannerState] = useState("checking");
   const [scannerMessage, setScannerMessage] = useState("กำลังตรวจสอบ Scanner Agent...");
   const [deviceCount, setDeviceCount] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const checkScanner = useCallback(async () => {
-    if (!getScannerSession()) {
-      setScannerState("unpaired");
-      setScannerMessage("ยังไม่ได้ Pair เครื่องนี้");
-      setDeviceCount(0);
-      return;
-    }
     try {
       const result = await getScannerHealth();
+
       setScannerState(result.connected ? "connected" : "disconnected");
-      setScannerMessage(result.message || (result.connected ? "Scanner is ready" : "ไม่พบเครื่องสแกน"));
-      setDeviceCount(result.device_count || 0);
-    } catch (error) {
-      if (error.status === 401) clearScannerSession();
-      setScannerState(error.status === 401 ? "unpaired" : "offline");
+
       setScannerMessage(
-        error.status === 401
-          ? "Session หมดอายุ กรุณา Pair ใหม่"
-          : error.message || "ไม่สามารถเชื่อมต่อ Scanner Agent ได้"
+        result.message ||
+        (result.connected ? "Scanner is ready" : "ไม่พบเครื่องสแกน")
+      );
+
+      setDeviceCount(result.device_count || 0);
+
+    } catch (error) {
+      setScannerState("offline");
+      setScannerMessage(
+        error.message || "ไม่สามารถเชื่อมต่อ Scanner Agent ได้"
       );
       setDeviceCount(0);
     }
@@ -107,41 +100,40 @@ function MainLayout() {
             style={{ marginBottom: "1rem", padding: "1rem" }}
             aria-label="สถานะเครื่องสแกนลายนิ้วมือ"
           >
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center", justifyContent: "space-between" }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "0.75rem",
+                alignItems: "center",
+                justifyContent: "space-between"
+              }}
+            >
               <div>
                 <strong>Scanner Agent</strong>
-                <div style={{ color: statusColor, fontWeight: 600, marginTop: 4 }} role="status">
+
+                <div
+                  style={{
+                    color: statusColor,
+                    fontWeight: 600,
+                    marginTop: 4
+                  }}
+                  role="status"
+                >
                   ● {scannerMessage}
-                  {scannerState === "connected" ? ` (พบอุปกรณ์ ${deviceCount} เครื่อง)` : ""}
+                  {scannerState === "connected"
+                    ? ` (พบอุปกรณ์ ${deviceCount} เครื่อง)`
+                    : ""}
                 </div>
               </div>
-              <button type="button" onClick={checkScanner} disabled={busy}>
+
+              <button
+                type="button"
+                onClick={checkScanner}
+              >
                 ตรวจสอบอีกครั้ง
               </button>
             </div>
-
-            {scannerState !== "connected" ? (
-              <form onSubmit={handlePair} style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "1rem" }}>
-                <input
-                  type="password"
-                  value={pairingCode}
-                  onChange={(event) => setPairingCode(event.target.value)}
-                  placeholder="กรุณากรอกรหัสก่อนเริ่มใช้งาน"
-                  aria-label="Pairing Code"
-                  autoComplete="off"
-                  style={{ flex: "1 1 220px", minWidth: 0 }}
-                />
-                <button type="submit" disabled={busy || !pairingCode.trim()}>
-                  {busy ? "กำลังดำเนินการ..." : "Pair เครื่องนี้"}
-                </button>
-              </form>
-            ) : (
-              <div style={{ marginTop: "0.75rem" }}>
-                <button type="button" onClick={handleUnpair} disabled={busy}>
-                  ยกเลิก Pair
-                </button>
-              </div>
-            )}
           </section>
         )}
 

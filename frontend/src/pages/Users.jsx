@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { scannerRequest, restartEnrollment } from "../services/scanner-agent.service";
+import { scannerRequest } from "../services/scanner-agent.service";
 import { adminFetch } from "../services/admin-auth.service";
 
 const API_BASE_URL = (
@@ -264,7 +264,7 @@ function Users() {
 
   // Enroll fingerprint through the local Scanner Agent.
   // If another enrollment is active, ask before clearing it and starting over.
-  const handleEnroll = async (user, restart = false) => {
+  const handleEnroll = async (user, fingerprintType = "primary", restart = false) => {
     const enrolledUser = user;
     const shouldRestart = restart;
     const session = await adminFetch(`${API_BASE_URL}/api/admin/auth/me`, { method: "GET" });
@@ -275,22 +275,27 @@ function Users() {
     try {
       setEnrollingUserId(user.id);
       setEnrollScanCount(0);
-      setEnrollMessage(`กำลังเริ่มลงทะเบียน ${user.full_name}...`);
+      const fingerprintLabel = fingerprintType === "backup" ? "นิ้วสำรอง" : "นิ้วหลัก";
+      setEnrollMessage(`กำลังเริ่มลงทะเบียน${fingerprintLabel} ${user.full_name}...`);
 
-      const startData = restart
-        ? await restartEnrollment(user.id)
-        : await scannerRequest(
-          "/api/scanner/enroll/start",
-          {
-            method: "POST",
-            body: JSON.stringify({ user_id: user.id }),
-          }
-        );
+      if (restart) {
+        await scannerRequest("/api/scanner/enroll/cancel", {
+          method: "POST",
+        });
+      }
+
+      const startData = await scannerRequest(
+        "/api/scanner/enroll/start",
+        {
+          method: "POST",
+          body: JSON.stringify({ user_id: user.id, fingerprint_type: fingerprintType }),
+        }
+      );
 
       for (let scan = 1; scan <= 3; scan += 1) {
         setEnrollScanCount(scan);
         setEnrollMessage(
-          `กรุณาวางนิ้วของ ${user.full_name} บนเครื่องสแกน (ครั้งที่ ${scan}/3)`
+          `กรุณาวาง${fingerprintLabel}ของ ${user.full_name} บนเครื่องสแกน (ครั้งที่ ${scan}/3)`
         );
 
         const captureData = await scannerRequest(
@@ -315,7 +320,7 @@ function Users() {
 
       setSuccessDialog({
         title: "ลงทะเบียนสำเร็จ!",
-        message: `ลงทะเบียนลายนิ้วมือของ ${user.full_name} เรียบร้อยแล้ว`,
+        message: `ลงทะเบียน${fingerprintType === "backup" ? "นิ้วสำรอง" : "นิ้วหลัก"}ของ ${user.full_name} เรียบร้อยแล้ว`,
       });
     } catch (err) {
       console.error("Fingerprint enrollment error:", err);
@@ -323,7 +328,7 @@ function Users() {
       if (err.status === 409 && !restart) {
         // Keep the existing enrollment untouched until the user confirms.
         setEnrollMessage("");
-        setRestartEnrollDialog(user);
+        setRestartEnrollDialog({ user, fingerprintType });
         return;
       }
 
@@ -351,11 +356,11 @@ function Users() {
   };
 
   const handleConfirmRestartEnrollment = async () => {
-    const user = restartEnrollDialog;
+    const { user, fingerprintType } = restartEnrollDialog || {};
     if (!user) return;
 
     setRestartEnrollDialog(null);
-    await handleEnroll(user, true);
+    await handleEnroll(user, fingerprintType || "primary", true);
   };
 
   // Delete user
@@ -436,7 +441,8 @@ function Users() {
       user.email,
       user.department,
       user.section_name,
-      user.fingerprint_id ? "มีข้อมูล" : "ยังไม่ลงทะเบียน",
+      user.fingerprint_id ? "มีนิ้วหลัก" : "ยังไม่มีนิ้วหลัก",
+      user.fingerprint_id_backup ? "มีนิ้วสำรอง" : "ยังไม่มีนิ้วสำรอง",
     ].some((value) =>
       String(value ?? "").toLowerCase().includes(keyword)
     );
@@ -744,22 +750,45 @@ function Users() {
                     <td data-label="นามสกุล">{user.last_name ?? "-"}</td>
                     <td data-label="สาขา">{user.department ?? "-"}</td>
                     <td data-label="กลุ่มเรียน">{user.section_name ?? "-"}</td>
-                    <td data-label="สถานะข้อมูล">{user.fingerprint_id ? "มีข้อมูล" : "ยังไม่ลงทะเบียน"}</td>
+                    <td data-label="สถานะลายนิ้วมือ">
+                      <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                        <span style={{ color: user.fingerprint_id ? "#15803d" : "#b91c1c" }}>
+                          นิ้วหลัก: {user.fingerprint_id ? "ลงทะเบียนแล้ว" : "ยังไม่ลงทะเบียน"}
+                        </span>
+                        <span style={{ color: user.fingerprint_id_backup ? "#15803d" : "#b91c1c" }}>
+                          นิ้วสำรอง: {user.fingerprint_id_backup ? "ลงทะเบียนแล้ว" : "ยังไม่ลงทะเบียน"}
+                        </span>
+                      </div>
+                    </td>
                     <td data-label="ลงทะเบียนเมื่อ">{formatDate(user.created_at)}</td>
 
                     <td data-label="จัดการ">
-                      <button
-                        type="button"
-                        className="btn-enroll"
-                        disabled={enrollingUserId !== null}
-                        onClick={() => handleEnroll(user)}
-                      >
-                        {enrollingUserId === user.id
-                          ? enrollScanCount > 0
-                            ? `กำลังสแกน ${enrollScanCount}/3`
-                            : "กำลังเตรียม..."
-                          : "ลงทะเบียนลายนิ้วมือ"}
-                      </button>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: "150px" }}>
+                        <button
+                          type="button"
+                          className="btn-enroll"
+                          disabled={enrollingUserId !== null}
+                          onClick={() => handleEnroll(user, "primary")}
+                        >
+                          {enrollingUserId === user.id && enrollMessage.includes("นิ้วหลัก")
+                            ? enrollScanCount > 0
+                              ? `สแกนนิ้วหลัก ${enrollScanCount}/3`
+                              : "กำลังเตรียม..."
+                            : "ลงทะเบียนนิ้วหลัก"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-enroll"
+                          disabled={enrollingUserId !== null}
+                          onClick={() => handleEnroll(user, "backup")}
+                        >
+                          {enrollingUserId === user.id && enrollMessage.includes("นิ้วสำรอง")
+                            ? enrollScanCount > 0
+                              ? `สแกนนิ้วสำรอง ${enrollScanCount}/3`
+                              : "กำลังเตรียม..."
+                            : "ลงทะเบียนนิ้วสำรอง"}
+                        </button>
+                      </div>
                     </td>
 
                     <td data-label="ลบ">
@@ -827,8 +856,9 @@ function Users() {
 
               <p>
                 พบรายการลงทะเบียนก่อนหน้าที่ยังไม่เสร็จสมบูรณ์
-                ต้องการยกเลิกรายการเดิมและเริ่มลงทะเบียนลายนิ้วมือของ{" "}
-                <strong>{restartEnrollDialog.full_name}</strong> ใหม่หรือไม่?
+                ต้องการยกเลิกรายการเดิมและเริ่มลงทะเบียน
+                {restartEnrollDialog.fingerprintType === "backup" ? "นิ้วสำรอง" : "นิ้วหลัก"}ของ{" "}
+                <strong>{restartEnrollDialog.user?.full_name}</strong> ใหม่หรือไม่?
               </p>
 
               <div className="confirm-modal-actions">

@@ -1,10 +1,8 @@
 import base64
-import hmac
 import os
 import sys
 import time
 import threading
-import secrets
 
 from dotenv import load_dotenv
 import requests
@@ -33,15 +31,11 @@ FRONTEND_ORIGINS = [
 
 CLOUD_API_URL = os.getenv("CLOUD_API_URL", "").rstrip("/")
 SCANNER_AGENT_TOKEN = os.getenv("SCANNER_AGENT_TOKEN", "")
-LOCAL_PAIRING_CODE = os.getenv("LOCAL_PAIRING_CODE", "")
-LOCAL_SESSION_TTL = int(os.getenv("LOCAL_SESSION_TTL", "28800"))
-LOCAL_SESSION_TOKEN = None
-LOCAL_SESSION_EXPIRES = 0
 
 
 CORS(app, resources={r"/api/scanner/*": {"origins": FRONTEND_ORIGINS}})
 
-enrollment = {"active": False, "user_id": None, "templates": []}
+enrollment = {"active": False, "user_id": None, "fingerprint_type": "primary", "templates": []}
 
 # Lock สำหรับป้องกันการเรียก ZKFP2 SDK พร้อมกัน
 scanner_lock = threading.Lock()
@@ -256,61 +250,29 @@ def identify_fingerprint(captured_template, enrolled_templates):
 
 
 @app.before_request
-def authenticate_scanner_request():
-    global LOCAL_SESSION_TOKEN, LOCAL_SESSION_EXPIRES
+def validate_scanner_request():
     if not request.path.startswith("/api/scanner/"):
         return None
 
     if request.method == "OPTIONS":
         return None
 
-    # Only accept loopback Host headers to reduce DNS-rebinding exposure.
     host = (request.host or "").split(":", 1)[0].lower()
+
     if host not in {"127.0.0.1", "localhost"}:
-        return jsonify({"success": False, "message": "Invalid local host"}), 403
+        return jsonify({
+            "success": False,
+            "message": "Invalid local host"
+        }), 403
 
     origin = request.headers.get("Origin", "")
     if origin and origin not in FRONTEND_ORIGINS:
-        return jsonify({"success": False, "message": "Origin not allowed"}), 403
+        return jsonify({
+            "success": False,
+            "message": "Origin not allowed"
+        }), 403
 
-    if request.path in {
-        "/api/scanner/pair",
-        "/api/scanner/health"
-    }:
-        return None
-
-    if not LOCAL_SESSION_TOKEN or time.time() >= LOCAL_SESSION_EXPIRES:
-        LOCAL_SESSION_TOKEN = None
-        return jsonify({"success": False, "message": "Scanner is not paired. Please pair this computer first."}), 401
-
-    supplied = request.headers.get("X-Scanner-Session", "")
-    if not hmac.compare_digest(supplied, LOCAL_SESSION_TOKEN):
-        return jsonify({"success": False, "message": "Unauthorized"}), 401
     return None
-
-
-@app.post("/api/scanner/pair")
-def scanner_pair():
-    global LOCAL_SESSION_TOKEN, LOCAL_SESSION_EXPIRES
-    if not LOCAL_PAIRING_CODE:
-        return jsonify({"success": False, "message": "LOCAL_PAIRING_CODE is not configured"}), 503
-    payload = request.get_json(silent=True) or {}
-    supplied = str(payload.get("code", ""))
-    if not hmac.compare_digest(supplied, LOCAL_PAIRING_CODE):
-        return jsonify({"success": False, "message": "Invalid pairing code"}), 401
-    LOCAL_SESSION_TOKEN = secrets.token_urlsafe(32)
-    LOCAL_SESSION_EXPIRES = time.time() + LOCAL_SESSION_TTL
-    return jsonify({"success": True, "token": LOCAL_SESSION_TOKEN,
-                    "expires_in": LOCAL_SESSION_TTL}), 200
-
-
-@app.post("/api/scanner/unpair")
-def scanner_unpair():
-    global LOCAL_SESSION_TOKEN, LOCAL_SESSION_EXPIRES
-    LOCAL_SESSION_TOKEN = None
-    LOCAL_SESSION_EXPIRES = 0
-    enrollment.update({"active": False, "user_id": None, "templates": []})
-    return jsonify({"success": True, "message": "Scanner unpaired"}), 200
 
 @app.get("/api/scanner/health")
 def scanner_health():
@@ -329,13 +291,35 @@ def enroll_start():
     except (TypeError, ValueError):
         return jsonify({"success": False, "message": "user_id ไม่ถูกต้อง"}), 400
 
+    fingerprint_type = str(
+        payload.get("fingerprint_type") or "primary"
+    ).strip().lower()
+
+    if fingerprint_type not in ("primary", "backup"):
+        return jsonify({
+            "success": False,
+            "message": "fingerprint_type ต้องเป็น primary หรือ backup"
+        }), 400
+
     with scanner_lock:
         if enrollment["active"]:
             return jsonify({"success": False, "message": "มีการลงทะเบียนลายนิ้วมือรายการอื่นอยู่"}), 409
-        enrollment.update({"active": True, "user_id": user_id, "templates": []})
+        enrollment.update({
+            "active": True,
+            "user_id": user_id,
+            "fingerprint_type": fingerprint_type,
+            "templates": []
+        })
 
-    return jsonify({"success": True, "message": "เริ่มลงทะเบียนแล้ว กรุณาสแกนนิ้วเดิม 3 ครั้ง",
-                    "scan_count": 0, "required_scans": 3}), 200
+    label = "หลัก" if fingerprint_type == "primary" else "สำรอง"
+    return jsonify({
+        "success": True,
+        "message": f"เริ่มลงทะเบียนลายนิ้วมือ{label}แล้ว กรุณาสแกนนิ้วเดิม 3 ครั้ง",
+        "user_id": user_id,
+        "fingerprint_type": fingerprint_type,
+        "scan_count": 0,
+        "required_scans": 3
+    }), 200
 
 
 @app.post("/api/scanner/enroll/capture")
@@ -389,12 +373,27 @@ def enroll_finish():
                 raise RuntimeError("ไม่สามารถสร้าง Fingerprint Template ได้")
 
             user_id = enrollment["user_id"]
+            fingerprint_type = enrollment["fingerprint_type"]
+            print(
+                f"[DEBUG] user_id={user_id}, fingerprint_type={fingerprint_type}",
+                flush=True
+            )
+
+            print(
+                f"[DEBUG] CLOUD_API_URL={CLOUD_API_URL}",
+                flush=True
+            )
             response = requests.put(
                 f"{CLOUD_API_URL}/api/users/{user_id}/fingerprint",
-                json={"template": base64.b64encode(template_bytes).decode("ascii")},
+                json={
+                    "template": base64.b64encode(template_bytes).decode("ascii"),
+                    "fingerprint_type": fingerprint_type
+                },
                 headers=cloud_headers(),
                 timeout=30
             )
+            print(f"[DEBUG] Cloud status: {response.status_code}", flush=True)
+            print(f"[DEBUG] Cloud response: {response.text}", flush=True)
             try:
                 cloud_result = response.json()
             except ValueError:
@@ -403,10 +402,18 @@ def enroll_finish():
                 raise RuntimeError(cloud_result.get("message") or
                                    f"Cloud API ตอบกลับ HTTP {response.status_code}")
 
-            enrollment.update({"active": False, "user_id": None, "templates": []})
-            return jsonify({"success": True,
-                            "message": cloud_result.get("message", "ลงทะเบียนลายนิ้วมือสำเร็จ"),
-                            "user_id": user_id}), 200
+            enrollment.update({
+                "active": False,
+                "user_id": None,
+                "fingerprint_type": "primary",
+                "templates": []
+            })
+            return jsonify({
+                "success": True,
+                "message": cloud_result.get("message", "ลงทะเบียนลายนิ้วมือสำเร็จ"),
+                "user_id": user_id,
+                "fingerprint_type": fingerprint_type
+            }), 200
         except requests.RequestException:
             app.logger.exception("Unable to save fingerprint to cloud API")
             return jsonify({"success": False,
@@ -435,8 +442,8 @@ def scanner_checkin():
         # 1. Load fingerprint templates BEFORE acquiring scanner_lock.
         templates_response = requests.get(
             f"{CLOUD_API_URL}/api/checkin/fingerprint-templates",
-            headers=headers,
-            timeout=30
+            headers=cloud_headers(),
+            timeout=(10, 60)
         )
 
         try:
@@ -552,7 +559,12 @@ def scanner_checkin():
 @app.post("/api/scanner/enroll/cancel")
 def enroll_cancel():
     with scanner_lock:
-        enrollment.update({"active": False, "user_id": None, "templates": []})
+        enrollment.update({
+            "active": False,
+            "user_id": None,
+            "fingerprint_type": "primary",
+            "templates": []
+        })
     return jsonify({"success": True, "message": "ยกเลิกการลงทะเบียนแล้ว"}), 200
 
 
