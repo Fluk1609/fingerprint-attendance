@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { scannerRequest } from "../services/scanner-agent.service";
 
@@ -25,6 +25,21 @@ function CheckIn() {
     const [scanning, setScanning] = useState(false);
     const [scanMessage, setScanMessage] = useState("");
     const [scanDialog, setScanDialog] = useState(null);
+
+    const scanDialogTimer = useRef(null);
+
+    const showScanDialog = (dialog) => {
+        if (scanDialogTimer.current) {
+            clearTimeout(scanDialogTimer.current);
+        }
+
+        setScanDialog(dialog);
+
+        scanDialogTimer.current = setTimeout(() => {
+            setScanDialog(null);
+            scanDialogTimer.current = null;
+        }, 3000);
+    };
 
     // =========================================
     // Format Semester Date
@@ -257,14 +272,25 @@ function CheckIn() {
 
                     // Unknown fingerprints should not stop the continuous scan loop.
                     if (responseStatus === 404) {
-                        setScanMessage(data.message || "ไม่พบข้อมูลลายนิ้วมือ กรุณาลองอีกครั้ง");
+                        showScanDialog({
+                            success: false,
+                            title: "ไม่พบข้อมูลลายนิ้วมือ",
+                            message: data.message || "ลายนิ้วมือไม่ตรงกับข้อมูลในระบบ กรุณาลองอีกครั้ง"
+                        });
+
+                        setScanMessage("กำลังรอวางนิ้วบนเครื่องสแกน...");
                         await wait(1200);
                         continue;
                     }
 
                     // Section mismatch: show the message and continue scanning.
                     if (responseStatus === 403 && data.section_mismatch) {
-                        setScanMessage(data.message || "Section ไม่ตรงกัน");
+                        showScanDialog({
+                            success: false,
+                            title: "กลุ่มเรียนไม่ตรงกัน",
+                            message: data.message || "นักศึกษาไม่ได้อยู่ในกลุ่มเรียนของรายวิชานี้"
+                        });
+
                         await wait(2000);
                         continue;
                     }
@@ -293,7 +319,16 @@ function CheckIn() {
 
         return () => {
             cancelled = true;
-            if (waitingTimer) clearTimeout(waitingTimer);
+
+            if (waitingTimer) {
+                clearTimeout(waitingTimer);
+            }
+
+            if (scanDialogTimer.current) {
+                clearTimeout(scanDialogTimer.current);
+                scanDialogTimer.current = null;
+            }
+
             setScanning(false);
         };
     }, [
@@ -389,33 +424,86 @@ function CheckIn() {
                         {scanDialog && (
                             <div
                                 style={{
-                                    marginTop: "1rem",
-                                    padding: "1rem",
-                                    borderRadius: "10px",
-                                    background: "#f0fdf4",
-                                    border: "1px solid #bbf7d0",
+                                    position: "fixed",
+                                    inset: 0,
+                                    zIndex: 9999,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    background: "rgba(0, 0, 0, 0.45)",
+                                    padding: "1rem"
                                 }}
-                                aria-live="polite"
+                                aria-live="assertive"
+                                role="alert"
                             >
-                                <strong style={{ color: "#15803d" }}>
-                                    {scanDialog.title}
-                                </strong>
-                                <p>{scanDialog.message}</p>
-                                <p><strong>รหัส:</strong> {scanDialog.studentId ?? "-"}</p>
-                                <p><strong>ชื่อ:</strong> {scanDialog.fullName ?? "-"}</p>
-                                <p><strong>หน่วยงาน/สาขา:</strong> {scanDialog.department ?? "-"}</p>
-                                <p><strong>วิชา:</strong> {scanDialog.subjectName ?? currentSubject?.name ?? "-"}</p>
-                                <p>
-                                    <strong>สถานะ:</strong>{" "}
-                                    {scanDialog.status === "on_time" ? "ตรงเวลา"
-                                        : scanDialog.status === "late" ? "มาสาย"
-                                            : scanDialog.status === "no_class" ? "ไม่มีวิชาในเวลานี้"
-                                                : scanDialog.status ?? "-"}
-                                </p>
-                                <p>
-                                    <strong>เวลาสแกน:</strong>{" "}
-                                    {formatAttendanceTime(scanDialog.scannedAt)}
-                                </p>
+                                <div
+                                    style={{
+                                        width: "100%",
+                                        maxWidth: "420px",
+                                        padding: "2rem",
+                                        borderRadius: "16px",
+                                        background: "#fff",
+                                        textAlign: "center",
+                                        boxShadow: "0 10px 40px rgba(0,0,0,0.2)",
+                                        borderTop: `6px solid ${scanDialog.success ? "#16a34a" : "#dc2626"}`
+                                    }}
+                                >
+                                    <div
+                                        style={{
+                                            fontSize: "48px",
+                                            marginBottom: "0.75rem"
+                                        }}
+                                    >
+                                        {scanDialog.success ? "✓" : "✕"}
+                                    </div>
+
+                                    <h2
+                                        style={{
+                                            margin: "0 0 0.75rem",
+                                            color: scanDialog.success ? "#15803d" : "#dc2626"
+                                        }}
+                                    >
+                                        {scanDialog.title}
+                                    </h2>
+
+                                    <p style={{ marginBottom: "1rem" }}>
+                                        {scanDialog.message}
+                                    </p>
+
+                                    {scanDialog.success && (
+                                        <>
+                                            <p><strong>รหัส:</strong> {scanDialog.studentId ?? "-"}</p>
+                                            <p><strong>ชื่อ:</strong> {scanDialog.fullName ?? "-"}</p>
+                                            <p><strong>หน่วยงาน/สาขา:</strong> {scanDialog.department ?? "-"}</p>
+                                            <p><strong>วิชา:</strong> {scanDialog.subjectName ?? currentSubject?.name ?? "-"}</p>
+                                            <p>
+                                                <strong>สถานะ:</strong>{" "}
+                                                {scanDialog.status === "on_time"
+                                                    ? "ตรงเวลา"
+                                                    : scanDialog.status === "late"
+                                                        ? "มาสาย"
+                                                        : scanDialog.status === "no_class"
+                                                            ? "ไม่มีวิชาในเวลานี้"
+                                                            : scanDialog.status ?? "-"}
+                                            </p>
+                                            <p>
+                                                <strong>เวลาสแกน:</strong>{" "}
+                                                {formatAttendanceTime(scanDialog.scannedAt)}
+                                            </p>
+                                        </>
+                                    )}
+
+                                    <p
+                                        style={{
+                                            color: "#64748b",
+                                            fontSize: "0.85rem",
+                                            marginTop: "1.5rem",
+                                            marginBottom: 0
+                                        }}
+                                    >
+                                        Popup จะปิดอัตโนมัติใน 3 วินาที
+                                    </p>
+                                </div>
                             </div>
                         )}
                     </>
