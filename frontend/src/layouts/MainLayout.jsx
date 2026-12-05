@@ -83,7 +83,7 @@ function MainLayout() {
         <div className="brand">ระบบสแกนลายนิ้วมือ</div>
         <nav>
           <NavLink to="/" end>หน้าแรก</NavLink>
-          <NavLink to="/student-profile">ประวัติการเข้าเรียน</NavLink>
+          {/* <NavLink to="/student-profile">ประวัติการเข้าเรียน</NavLink> */}
           <NavLink to="/checkin">เช็คชื่อ</NavLink>
           <NavLink to="/users">ผู้ใช้งาน</NavLink>
           <NavLink to="/sections">กลุ่มเรียน</NavLink>
