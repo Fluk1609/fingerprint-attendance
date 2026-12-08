@@ -250,7 +250,7 @@ function CheckIn() {
                         const user = data.user || {};
                         const attendance = data.attendance || {};
 
-                        setScanDialog({
+                        showScanDialog({
                             success: true,
                             title: data.already_checked_in ? "เช็คชื่อแล้ว" : "เช็คชื่อสำเร็จ",
                             message: data.message || "บันทึกเวลาเข้าเรียนเรียบร้อยแล้ว",
