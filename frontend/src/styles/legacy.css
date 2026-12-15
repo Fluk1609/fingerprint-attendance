@@ -887,6 +887,56 @@ table {
   font-size: 0.875rem;
 }
 
+.teacher-confirm-modal {
+  max-width: 420px;
+  text-align: center;
+  padding: 30px;
+}
+
+.teacher-confirm-modal h2 {
+  margin: 12px 0;
+  font-size: 22px;
+}
+
+.teacher-confirm-modal p {
+  color: #64748b;
+  margin: 8px 0;
+  line-height: 1.6;
+}
+
+.teacher-confirm-modal strong {
+  display: block;
+  font-size: 18px;
+  margin: 12px 0;
+  color: #1e293b;
+}
+
+.teacher-confirm-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #fff7ed;
+  color: #ea580c;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 0 auto 16px;
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.teacher-confirm-modal .teacher-modal-actions {
+  justify-content: center;
+  margin-top: 24px;
+  gap: 12px;
+}
+
+.teacher-confirm-modal .btn-danger {
+  background: #dc2626;
+  color: #fff;
+  border: none;
+}
+
 @media (max-width: 700px) {
   .my-attendance-search-fields {
     grid-template-columns: 1fr;

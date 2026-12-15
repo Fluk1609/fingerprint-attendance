@@ -6,7 +6,7 @@ import {
 } from "../services/scanner-agent.service";
 
 function MainLayout() {
-  const { admin, logout, openLogin } = useAdminAuth();
+  const { admin, teacher, role, logout, openLogin } = useAdminAuth();
   const [scannerState, setScannerState] = useState("checking");
   const [scannerMessage, setScannerMessage] = useState("กำลังตรวจสอบ Scanner Agent...");
   const [deviceCount, setDeviceCount] = useState(0);
@@ -90,6 +90,7 @@ function MainLayout() {
           <NavLink to="/subjects">วิชา</NavLink>
           <NavLink to="/reports">รายงาน</NavLink>
           <NavLink to="/semesters">จัดการภาคเรียน</NavLink>
+          {admin && <NavLink to="/teachers">จัดการอาจารย์</NavLink>}
         </nav>
       </header>
 
@@ -138,7 +139,7 @@ function MainLayout() {
         )}
 
         <div className="admin-session-bar">
-          {admin ? <><span>Admin: {admin.full_name || admin.username}</span><button type="button" className="btn-secondary" onClick={logout}>ออกจากระบบ</button></> : <button type="button" className="btn-secondary" onClick={openLogin}>Admin Login</button>}
+          {admin ? <><span>Admin: {admin.full_name || admin.username}</span><button type="button" className="btn-secondary" onClick={logout}>ออกจากระบบ</button></> : teacher ? <><span>อาจารย์: {teacher.full_name || teacher.username}</span><button type="button" className="btn-secondary" onClick={logout}>ออกจากระบบ</button></> : <button type="button" className="btn-secondary" onClick={openLogin}>เข้าสู่ระบบ</button>}
         </div>
         <Outlet />
       </main>

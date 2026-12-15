@@ -1,1 +1,38 @@
 .admin-session-bar{display:flex;justify-content:flex-end;align-items:center;gap:.75rem;margin:.5rem 0 1rem}.admin-login-overlay{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.58);display:grid;place-items:center;padding:1rem}.admin-login-modal{width:min(100%,420px);background:#fff;color:#172033;border-radius:16px;padding:1.5rem;box-shadow:0 20px 60px rgba(0,0,0,.25);display:grid;gap:1rem}.admin-login-modal h2{margin:0}.admin-login-modal label{display:grid;gap:.4rem;font-weight:600}.admin-login-modal input{width:100%;box-sizing:border-box;padding:.7rem;border:1px solid #cbd5e1;border-radius:8px}.admin-login-actions{display:flex;justify-content:flex-end;gap:.6rem}.admin-login-error{color:#b91c1c;background:#fee2e2;padding:.65rem;border-radius:8px}
+
+.login-role-selector{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.login-role-selector button{padding:.7rem;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;color:#334155;font-weight:700;cursor:pointer}
+.login-role-selector button.active{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.login-role-description{margin:-.5rem 0 0;color:#64748b;font-size:.9rem}
+.login-role-selector button:disabled{opacity:.6;cursor:not-allowed}
+.teacher-add-button{justify-self:start;border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;border-radius:9px;padding:.6rem .9rem;font-weight:700;cursor:pointer}.teacher-create-form{display:grid;gap:.85rem;padding-top:.25rem}.teacher-create-form h3{margin:0}.teacher-create-form label{display:grid;gap:.4rem;font-weight:600}.teacher-create-form input{width:100%;box-sizing:border-box;padding:.7rem;border:1px solid #cbd5e1;border-radius:8px}.teacher-form-message{font-size:.9rem;color:#334155;background:#f1f5f9;padding:.7rem;border-radius:8px}
+
+.teachers-page { position: relative; }
+.teachers-heading { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1.25rem; }
+.teachers-heading h1 { margin:0 0 .35rem; }
+.teachers-heading p { margin:0; color:#64748b; }
+.teachers-filters { display:flex; flex-wrap:wrap; gap:.65rem; margin:1rem 0; }
+.teachers-filters input { flex:1 1 240px; }
+.teachers-filters select { min-width:150px; }
+.teachers-table-wrap { width:100%; overflow-x:auto; }
+.teachers-table { width:100%; border-collapse:collapse; min-width:650px; }
+.teachers-table th,.teachers-table td { padding:.8rem .75rem; border-bottom:1px solid #e2e8f0; text-align:left; }
+.teachers-table th { background:#f8fafc; color:#334155; font-weight:700; }
+.teacher-status { display:inline-block; padding:.25rem .65rem; border-radius:999px; font-size:.82rem; font-weight:600; }
+.teacher-status.active { color:#166534; background:#dcfce7; }
+.teacher-status.inactive { color:#991b1b; background:#fee2e2; }
+.teacher-actions { display:flex; gap:.45rem; flex-wrap:wrap; }
+.teacher-actions button,.teachers-heading button { white-space:nowrap; }
+.btn-danger { background:#dc2626; color:white; border:0; border-radius:8px; padding:.55rem .8rem; cursor:pointer; }
+.teachers-empty { text-align:center !important; color:#64748b; padding:2rem !important; }
+.teachers-alert { padding:.7rem .9rem; border-radius:8px; margin:.7rem 0; }
+.teachers-alert.success { background:#dcfce7; color:#166534; }
+.teachers-alert.error { background:#fee2e2; color:#991b1b; }
+.teacher-modal-backdrop { position:fixed; inset:0; z-index:1000; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:1rem; }
+.teacher-modal { width:min(100%,480px); max-height:90vh; overflow:auto; background:white; color:#0f172a; border-radius:14px; padding:1.4rem; box-shadow:0 20px 60px rgba(0,0,0,.25); }
+.teacher-modal h2 { margin:0 0 1rem; }
+.teacher-modal label { display:flex; flex-direction:column; gap:.35rem; margin:.8rem 0; font-weight:600; }
+.teacher-modal label small { color:#64748b; font-weight:400; }
+.teacher-modal input { width:100%; box-sizing:border-box; }
+.teacher-modal-actions { display:flex; justify-content:flex-end; gap:.6rem; margin-top:1.2rem; }
+@media(max-width:640px) { .teachers-heading { align-items:flex-start; flex-direction:column; } .teachers-heading button { width:100%; } }

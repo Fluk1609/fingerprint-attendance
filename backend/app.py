@@ -10,6 +10,7 @@ from routes.subjects import subjects_bp
 from routes.semesters import semesters_bp
 from routes.reports import reports_bp
 from routes.admin_auth import admin_auth_bp
+from routes.teacher_auth import teacher_auth_bp
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
@@ -37,6 +38,7 @@ app.register_blueprint(subjects_bp)
 app.register_blueprint(semesters_bp)
 app.register_blueprint(reports_bp)
 app.register_blueprint(admin_auth_bp)
+app.register_blueprint(teacher_auth_bp)
 
 @app.route("/api/health", methods=["GET"])
 def health_check():

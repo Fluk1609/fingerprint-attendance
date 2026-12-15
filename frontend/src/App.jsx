@@ -9,6 +9,7 @@ import Subjects from "./pages/Subjects";
 import Reports from "./pages/Reports";
 import Semesters from "./pages/Semesters";
 import MyAttendance from "./pages/MyAttendance";
+import Teachers from "./pages/Teachers";
 
 function App() {
   return (
@@ -22,6 +23,7 @@ function App() {
           <Route path="/subjects" element={<Subjects />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/semesters" element={<Semesters />} />
+          <Route path="/teachers" element={<Teachers />} />
           <Route path="/student-profile" element={<MyAttendance />} />
         </Route>
       </Routes>

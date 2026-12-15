@@ -1,0 +1,8 @@
+.admin-session-bar{display:flex;justify-content:flex-end;align-items:center;gap:.75rem;margin:.5rem 0 1rem}.admin-login-overlay{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.58);display:grid;place-items:center;padding:1rem}.admin-login-modal{width:min(100%,420px);background:#fff;color:#172033;border-radius:16px;padding:1.5rem;box-shadow:0 20px 60px rgba(0,0,0,.25);display:grid;gap:1rem}.admin-login-modal h2{margin:0}.admin-login-modal label{display:grid;gap:.4rem;font-weight:600}.admin-login-modal input{width:100%;box-sizing:border-box;padding:.7rem;border:1px solid #cbd5e1;border-radius:8px}.admin-login-actions{display:flex;justify-content:flex-end;gap:.6rem}.admin-login-error{color:#b91c1c;background:#fee2e2;padding:.65rem;border-radius:8px}
+
+.login-role-selector{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.login-role-selector button{padding:.7rem;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;color:#334155;font-weight:700;cursor:pointer}
+.login-role-selector button.active{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.login-role-description{margin:-.5rem 0 0;color:#64748b;font-size:.9rem}
+.login-role-selector button:disabled{opacity:.6;cursor:not-allowed}
+.teacher-add-button{justify-self:start;border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8;border-radius:9px;padding:.6rem .9rem;font-weight:700;cursor:pointer}.teacher-create-form{display:grid;gap:.85rem;padding-top:.25rem}.teacher-create-form h3{margin:0}.teacher-create-form label{display:grid;gap:.4rem;font-weight:600}.teacher-create-form input{width:100%;box-sizing:border-box;padding:.7rem;border:1px solid #cbd5e1;border-radius:8px}.teacher-form-message{font-size:.9rem;color:#334155;background:#f1f5f9;padding:.7rem;border-radius:8px}
