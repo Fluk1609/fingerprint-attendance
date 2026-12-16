@@ -22,8 +22,9 @@ from asgiref.wsgi import WsgiToAsgi
 import database as db
 from report import build_excel_report
 from datetime import datetime, date, timedelta, timezone, time as datetime_time
+from zoneinfo import ZoneInfo
 
-THAI_TZ = timezone(timedelta(hours=7))
+THAI_TZ = ZoneInfo("Asia/Bangkok")
 
 app = Flask(__name__)
 app.secret_key = "change-this-secret-key"
@@ -33,14 +34,28 @@ def datetime_format_th(value):
     if not value:
         return "-"
 
-    if isinstance(value, str):
-        value = datetime.fromisoformat(
-            value.replace("Z", "+00:00")
-        )
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    value = value.astimezone(THAI_TZ)
-    return value.strftime("%d/%m/%Y : %H:%M")
+    try:
+        if isinstance(value, datetime):
+            dt = value
+        else:
+            value = str(value).strip()
+
+            # รองรับ ISO 8601 ที่ลงท้ายด้วย Z
+            if value.endswith("Z"):
+                value = value[:-1] + "+00:00"
+
+            dt = datetime.fromisoformat(value)
+
+        # แปลงเวลาเป็นประเทศไทย
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(ZoneInfo("Asia/Bangkok"))
+        else:
+            dt = dt.replace(tzinfo=ZoneInfo("Asia/Bangkok"))
+
+        return dt.strftime("%d/%m/%Y %H:%M:%S")
+
+    except (ValueError, TypeError):
+        return "-"
 
 
 @app.template_filter("datetime_format")
