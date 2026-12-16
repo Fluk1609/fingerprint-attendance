@@ -936,6 +936,175 @@ table {
   color: #fff;
   border: none;
 }
+.enroll-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(4px);
+}
+
+.enroll-modal {
+  width: 100%;
+  max-width: 460px;
+  padding: 32px 28px;
+  background: #ffffff;
+  border-radius: 20px;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+  animation: enrollModalShow 0.25s ease-out;
+}
+
+.enroll-modal-icon {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #eff6ff;
+  border-radius: 50%;
+  font-size: 36px;
+}
+
+.enroll-modal h2 {
+  margin: 0 0 8px;
+  color: #1e293b;
+  font-size: 23px;
+  font-weight: 700;
+}
+
+.enroll-user-name {
+  margin: 0;
+  color: #2563eb;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.enroll-fingerprint-type {
+  margin: 6px 0 26px;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.enroll-progress {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.enroll-step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.enroll-step-circle {
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid #cbd5e1;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.enroll-step.active .enroll-step-circle {
+  color: #ffffff;
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
+.enroll-step.completed .enroll-step-circle {
+  color: #ffffff;
+  background: #16a34a;
+  border-color: #16a34a;
+}
+
+.enroll-step.completed {
+  color: #16a34a;
+}
+
+.enroll-progress-bar {
+  width: 100%;
+  height: 7px;
+  margin-bottom: 24px;
+  overflow: hidden;
+  background: #e2e8f0;
+  border-radius: 10px;
+}
+
+.enroll-progress-fill {
+  height: 100%;
+  background: #2563eb;
+  border-radius: 10px;
+  transition: width 0.3s ease;
+}
+
+.enroll-instruction {
+  padding: 24px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+.enroll-fingerprint-icon {
+  margin-bottom: 12px;
+  color: #2563eb;
+  font-size: 48px;
+}
+
+.enroll-instruction h3 {
+  margin: 0 0 8px;
+  color: #1e293b;
+  font-size: 17px;
+}
+
+.enroll-instruction p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.enroll-warning {
+  margin: 18px 0 0;
+  color: #d97706;
+  font-size: 12px;
+}
+
+@keyframes enrollModalShow {
+  from {
+    opacity: 0;
+    transform: translateY(15px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 480px) {
+  .enroll-modal {
+    padding: 26px 18px;
+  }
+
+  .enroll-modal h2 {
+    font-size: 20px;
+  }
+}
+
 
 @media (max-width: 700px) {
   .my-attendance-search-fields {

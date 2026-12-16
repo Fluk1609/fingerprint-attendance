@@ -5,6 +5,7 @@ import time
 import threading
 
 from dotenv import load_dotenv
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 import requests
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -31,6 +32,8 @@ FRONTEND_ORIGINS = [
 
 CLOUD_API_URL = os.getenv("CLOUD_API_URL", "").rstrip("/")
 SCANNER_AGENT_TOKEN = os.getenv("SCANNER_AGENT_TOKEN", "")
+FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "")
+ENROLLMENT_TOKEN_MAX_AGE = 300
 
 
 CORS(app, resources={r"/api/scanner/*": {"origins": FRONTEND_ORIGINS}})
@@ -271,6 +274,53 @@ def validate_scanner_request():
             "success": False,
             "message": "Origin not allowed"
         }), 403
+
+    enrollment_paths = {
+        "/api/scanner/enroll/start",
+        "/api/scanner/enroll/capture",
+        "/api/scanner/enroll/finish",
+        "/api/scanner/enroll/cancel",
+    }
+    if request.path in enrollment_paths:
+        if not FLASK_SECRET_KEY:
+            return jsonify({
+                "success": False,
+                "message": "Scanner enrollment authentication is not configured"
+            }), 503
+
+        token = request.headers.get("X-Scanner-Enrollment-Token", "").strip()
+        if not token:
+            return jsonify({
+                "success": False,
+                "code": "ENROLLMENT_TOKEN_REQUIRED",
+                "message": "กรุณายืนยันสิทธิ์ก่อนลงทะเบียนลายนิ้วมือ"
+            }), 401
+
+        serializer = URLSafeTimedSerializer(
+            FLASK_SECRET_KEY,
+            salt="fingerprint-scanner-enrollment-v1"
+        )
+        try:
+            claims = serializer.loads(token, max_age=ENROLLMENT_TOKEN_MAX_AGE)
+        except SignatureExpired:
+            return jsonify({
+                "success": False,
+                "code": "ENROLLMENT_TOKEN_EXPIRED",
+                "message": "สิทธิ์ลงทะเบียนหมดอายุ กรุณาลองใหม่"
+            }), 401
+        except BadSignature:
+            return jsonify({
+                "success": False,
+                "code": "ENROLLMENT_TOKEN_INVALID",
+                "message": "Token สำหรับลงทะเบียนไม่ถูกต้อง"
+            }), 401
+
+        if claims.get("role") not in {"admin", "teacher"} or not claims.get("sub"):
+            return jsonify({
+                "success": False,
+                "code": "ENROLLMENT_TOKEN_INVALID",
+                "message": "Token ไม่มีสิทธิ์ลงทะเบียน"
+            }), 403
 
     return None
 

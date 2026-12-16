@@ -119,26 +119,24 @@ def teacher_me():
 @teacher_auth_bp.route("/api/teacher/auth/logout", methods=["POST"])
 def teacher_logout():
     token = request.cookies.get(SESSION_COOKIE_NAME)
+    deletion_failed = False
 
-    try:
-        if token:
+    if token:
+        try:
             supabase.table("teacher_sessions").delete().eq(
                 "token_hash", hash_token(token)
             ).execute()
+        except Exception:
+            deletion_failed = True
+            current_app.logger.exception("Teacher logout session deletion failed")
 
-        response = make_response(jsonify({
-            "success": True,
-            "message": "ออกจากระบบสำเร็จ"
-        }))
-        response.delete_cookie(SESSION_COOKIE_NAME, **cookie_options())
-        return response, 200
-    except Exception:
-        current_app.logger.exception("Teacher logout failed")
-        return jsonify({
-            "success": False,
-            "message": "ไม่สามารถออกจากระบบได้"
-        }), 500
-
+    response = make_response(jsonify({
+        "success": not deletion_failed,
+        "message": "ออกจากระบบสำเร็จ" if not deletion_failed else "ลบ Session ในฐานข้อมูลไม่สำเร็จ"
+    }))
+    response.delete_cookie(SESSION_COOKIE_NAME, **cookie_options())
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200 if not deletion_failed else 500
 
 # Teacher account administration (Admin session required)
 def _teacher_payload(payload, require_password=False):

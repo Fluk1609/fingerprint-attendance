@@ -14,6 +14,11 @@ export function setAdminSession(admin) {
 
 export function getAdminSession() { return currentAdmin ?? null; }
 
+export async function loadAdminSession() {
+  await checkAdminSession();
+  return getAdminSession();
+}
+
 async function checkAdminSession() {
   if (currentAdmin !== undefined) return Boolean(currentAdmin);
   try {

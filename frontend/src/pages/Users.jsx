@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { scannerRequest } from "../services/scanner-agent.service";
-import { adminFetch } from "../services/admin-auth.service";
-
+import { getScannerEnrollmentToken, scannerRequest } from "../services/scanner-agent.service";
+import { adminFetch, loadAdminSession } from "../services/admin-auth.service";
+import fingerIcon from "../assets/icon-finger.png";
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || ""
 ).replace(/\/+$/, "");
@@ -34,11 +34,14 @@ function Users() {
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [enrollingUserId, setEnrollingUserId] = useState(null);
+  const [enrollMessage, setEnrollMessage] = useState("");
+  const [enrollScanCount, setEnrollScanCount] = useState(0);
   const [enrollDialog, setEnrollDialog] = useState(null);
   const [successDialog, setSuccessDialog] = useState(null);
   const [restartEnrollDialog, setRestartEnrollDialog] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+  const [isAdmin, setIsAdmin] = useState(false);
   const ITEMS_PER_PAGE = 10;
 
   // Load Users and Sections
@@ -82,6 +85,24 @@ function Users() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const checkRole = async () => {
+      const admin = await loadAdminSession();
+
+      if (mounted) {
+        setIsAdmin(Boolean(admin));
+      }
+    };
+
+    checkRole();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Handle form change
   const handleChange = (event) => {
@@ -262,106 +283,99 @@ function Users() {
   };
 
   // Enroll fingerprint through the local Scanner Agent.
-  // Progress and final result are displayed in a popup instead of on the button.
+  // If another enrollment is active, ask before clearing it and starting over.
   const handleEnroll = async (user, fingerprintType = "primary", restart = false) => {
-    const session = await adminFetch(`${API_BASE_URL}/api/admin/auth/me`, { method: "GET" });
-    if (!session.ok) return;
     if (enrollingUserId !== null) return;
 
-    const fingerprintLabel = fingerprintType === "backup" ? "นิ้วสำรอง" : "นิ้วหลัก";
+    const fingerprintLabel =
+      fingerprintType === "backup" ? "นิ้วสำรอง" : "นิ้วหลัก";
+
+    let enrollmentToken = null;
+
+    setEnrollingUserId(user.id);
+    setEnrollDialog({ user, fingerprintType });
+    setEnrollScanCount(0);
+    setEnrollMessage(`กำลังเตรียมลงทะเบียน${fingerprintLabel}...`);
 
     try {
-      setEnrollingUserId(user.id);
-      setEnrollDialog({
-        status: "loading",
-        title: `ลงทะเบียน${fingerprintLabel}`,
-        message: `กำลังเตรียมลงทะเบียน${fingerprintLabel}ของ ${user.full_name}...`,
-        userName: user.full_name,
-        fingerprintLabel,
-        scanCount: 0,
-      });
+      enrollmentToken = await getScannerEnrollmentToken();
+
+      setEnrollMessage(`กำลังเริ่มลงทะเบียน${fingerprintLabel} ${user.full_name}...`);
 
       if (restart) {
         await scannerRequest("/api/scanner/enroll/cancel", {
           method: "POST",
+          enrollmentToken,
         });
       }
 
       await scannerRequest("/api/scanner/enroll/start", {
         method: "POST",
-        body: JSON.stringify({ user_id: user.id, fingerprint_type: fingerprintType }),
+        body: JSON.stringify({
+          user_id: user.id,
+          fingerprint_type: fingerprintType,
+        }),
+        enrollmentToken,
       });
 
       for (let scan = 1; scan <= 3; scan += 1) {
-        setEnrollDialog((prev) => ({
-          ...prev,
-          status: "loading",
-          message: `กรุณาวาง${fingerprintLabel}ของ ${user.full_name} บนเครื่องสแกน`,
-          scanCount: scan,
-        }));
+        setEnrollScanCount(scan);
+        setEnrollMessage(
+          `กรุณาวาง${fingerprintLabel}ของ ${user.full_name} บนเครื่องสแกน`
+        );
 
         const captureData = await scannerRequest(
           "/api/scanner/enroll/capture",
-          { method: "POST" }
+          {
+            method: "POST",
+            enrollmentToken,
+          }
         );
 
-        setEnrollDialog((prev) => ({
-          ...prev,
-          message: `สแกนสำเร็จ ${captureData.scan_count ?? scan}/3 ครั้ง`,
-          scanCount: captureData.scan_count ?? scan,
-        }));
+        setEnrollMessage(
+          `สแกนสำเร็จ ${captureData.scan_count}/3 ครั้ง`
+        );
       }
 
-      setEnrollDialog((prev) => ({
-        ...prev,
-        status: "loading",
-        message: "กำลังรวม Template และบันทึกลงฐานข้อมูล...",
-        scanCount: 3,
-      }));
+      setEnrollMessage("กำลังรวม Template และบันทึกลงฐานข้อมูล...");
 
       await scannerRequest("/api/scanner/enroll/finish", {
         method: "POST",
+        enrollmentToken,
       });
 
       setFormMessage("");
+
       await fetchData();
 
-      setEnrollDialog({
-        status: "success",
-        title: "ลงทะเบียนลายนิ้วมือสำเร็จ!",
-        message: `ลงทะเบียน${fingerprintLabel}ของ ${user.full_name} เรียบร้อยแล้ว`,
-        userName: user.full_name,
-        fingerprintLabel,
-        scanCount: 3,
+      setEnrollDialog(null);
+
+      setSuccessDialog({
+        title: "ลงทะเบียนสำเร็จ!",
+        message: `ลงทะเบียน${fingerprintType === "backup" ? "นิ้วสำรอง" : "นิ้วหลัก"}ของ ${user.full_name} เรียบร้อยแล้ว`,
       });
+
     } catch (err) {
       console.error("Fingerprint enrollment error:", err);
 
       if (err.status === 409 && !restart) {
         setEnrollDialog(null);
+        setEnrollMessage("");
         setRestartEnrollDialog({ user, fingerprintType });
         return;
       }
 
-      const errorMessage = err.status === 401
-        ? "กรุณา Pair เครื่องสแกนก่อนลงทะเบียน"
-        : err.message || "เกิดข้อผิดพลาดในการลงทะเบียน";
+      setEnrollMessage(
+        err.data?.code === "AUTH_REQUIRED"
+          ? "กรุณาเข้าสู่ระบบ Admin หรือ Teacher ก่อนลงทะเบียน"
+          : err.message || "เกิดข้อผิดพลาดในการลงทะเบียน"
+      );
 
-      setEnrollDialog({
-        status: "error",
-        title: "ลงทะเบียนลายนิ้วมือไม่สำเร็จ",
-        message: errorMessage,
-        userName: user.full_name,
-        fingerprintLabel,
-        scanCount: 0,
-      });
-
-      // A 409 means another enrollment is active. Do not cancel it here:
-      // the user must explicitly confirm before it is replaced.
-      if (err.status !== 409) {
+      if (err.status !== 409 && enrollmentToken) {
         try {
           await scannerRequest("/api/scanner/enroll/cancel", {
             method: "POST",
+            enrollmentToken,
           });
         } catch {
           // Scanner Agent may be offline.
@@ -369,8 +383,11 @@ function Users() {
       }
     } finally {
       setEnrollingUserId(null);
+      setEnrollScanCount(0);
+      setEnrollDialog(null);
     }
   };
+
 
   const handleConfirmRestartEnrollment = async () => {
     const { user, fingerprintType } = restartEnrollDialog || {};
@@ -536,7 +553,7 @@ function Users() {
         <h2>เพิ่มผู้ใช้ใหม่ / ลงทะเบียนลายนิ้วมือ</h2>
 
         <form className="form-grid" onSubmit={handleSubmit}>
-          <div className="field">
+          <div className="field full-width">
             <label htmlFor="student_id">
               รหัสนักศึกษา{" "}
               <span style={{ color: "red" }}>*</span>
@@ -553,7 +570,7 @@ function Users() {
             />
           </div>
 
-          <div className="field">
+          {/* <div className="field">
             <label htmlFor="student_no">เลขที่</label>
             <input
               type="number"
@@ -563,7 +580,7 @@ function Users() {
               value={formData.student_no}
               onChange={handleChange}
             />
-          </div>
+          </div> */}
 
           <div className="field">
             <label htmlFor="prefix">คำนำหน้า</label>
@@ -714,6 +731,12 @@ function Users() {
             แสดง {paginatedUsers.length} จาก {filteredUsers.length} รายการ
           </span>
         </div>
+        {enrollMessage && (
+          <p className="hint" role="status" style={{ whiteSpace: "pre-line" }}>
+            {enrollMessage}
+          </p>
+        )}
+
         {error && (
           <p className="hint" role="alert">
             {error}
@@ -724,7 +747,7 @@ function Users() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>เลขที่</th>
+                {/* <th>เลขที่</th> */}
                 <th>รหัสนักศึกษา</th>
                 <th>คำนำหน้า</th>
                 <th>ชื่อ</th>
@@ -733,28 +756,28 @@ function Users() {
                 <th>กลุ่มเรียน</th>
                 <th>สถานะลายนิ้วมือ</th>
                 <th>ลงทะเบียนเมื่อ</th>
-                <th>จัดการ</th>
-                <th></th>
+                {isAdmin && <th>จัดการ</th>}
+                {isAdmin && <th></th>}
               </tr>
             </thead>
 
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="10" className="empty">
+                  <td colSpan="9" className="empty">
                     กำลังโหลดข้อมูล...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan="10" className="empty">
+                  <td colSpan="9" className="empty">
                     ยังไม่มีผู้ใช้ในระบบ
                   </td>
                 </tr>
               ) : (
                 paginatedUsers.map((user) => (
                   <tr key={user.id}>
-                    <td data-label="เลขที่">{user.student_no ?? "-"}</td>
+                    {/* <td data-label="เลขที่">{user.student_no ?? "-"}</td> */}
                     <td data-label="รหัสนักศึกษา">{user.student_id ?? "-"}</td>
                     <td data-label="คำนำหน้า">{user.prefix ?? "-"}</td>
                     <td data-label="ชื่อ">{user.first_name ?? "-"}</td>
@@ -772,37 +795,47 @@ function Users() {
                       </div>
                     </td>
                     <td data-label="ลงทะเบียนเมื่อ">{formatDate(user.created_at)}</td>
-
-                    <td data-label="จัดการ">
-                      <div style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: "150px" }}>
+                    {isAdmin && (
+                      <td data-label="จัดการ">
+                        <div style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: "150px" }}>
+                          <button
+                            type="button"
+                            className="btn-enroll"
+                            disabled={enrollingUserId !== null}
+                            onClick={() => handleEnroll(user, "primary")}
+                          >
+                            {enrollingUserId === user.id && enrollMessage.includes("นิ้วหลัก")
+                              ? enrollScanCount > 0
+                                ? `สแกนนิ้วหลัก ${enrollScanCount}/3`
+                                : "กำลังเตรียม..."
+                              : "ลงทะเบียนนิ้วหลัก"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-enroll"
+                            disabled={enrollingUserId !== null}
+                            onClick={() => handleEnroll(user, "backup")}
+                          >
+                            {enrollingUserId === user.id && enrollMessage.includes("นิ้วสำรอง")
+                              ? enrollScanCount > 0
+                                ? `สแกนนิ้วสำรอง ${enrollScanCount}/3`
+                                : "กำลังเตรียม..."
+                              : "ลงทะเบียนนิ้วสำรอง"}
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                    {isAdmin && (
+                      <td data-label="ลบ">
                         <button
                           type="button"
-                          className="btn-enroll"
-                          disabled={enrollingUserId !== null}
-                          onClick={() => handleEnroll(user, "primary")}
+                          className="btn-delete danger"
+                          onClick={() => handleDelete(user)}
                         >
-                          {enrollingUserId === user.id ? "กำลังลงทะเบียน..." : "ลงทะเบียนนิ้วหลัก"}
+                          ลบ
                         </button>
-                        <button
-                          type="button"
-                          className="btn-enroll"
-                          disabled={enrollingUserId !== null}
-                          onClick={() => handleEnroll(user, "backup")}
-                        >
-                          {enrollingUserId === user.id ? "กำลังลงทะเบียน..." : "ลงทะเบียนนิ้วสำรอง"}
-                        </button>
-                      </div>
-                    </td>
-
-                    <td data-label="ลบ">
-                      <button
-                        type="button"
-                        className="btn-delete danger"
-                        onClick={() => handleDelete(user)}
-                      >
-                        ลบ
-                      </button>
-                    </td>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -845,36 +878,72 @@ function Users() {
           </div>
         )}
         {enrollDialog && (
-          <div className="confirm-modal-overlay">
-            <div className={`confirm-modal ${enrollDialog.status === "success" ? "success-modal" : ""}`}>
-              {enrollDialog.status === "loading" ? (
-                <>
-                  <div className="enroll-progress-spinner" aria-hidden="true" />
-                  <h2>{enrollDialog.title}</h2>
-                  <p>{enrollDialog.message}</p>
-                  <div className="enroll-progress-count">
-                    <strong>{enrollDialog.scanCount}/3</strong>
-                    <span>สแกนลายนิ้วมือ</span>
+          <div className="enroll-modal-overlay">
+            <div className="enroll-modal">
+
+              <div className="enroll-modal-icon">
+                <img src={fingerIcon} alt="Fingerprint Icon" width="70" height="70" />
+              </div>
+
+              <h2>ลงทะเบียนลายนิ้วมือ</h2>
+
+              <p className="enroll-user-name">
+                {enrollDialog.user.full_name}
+              </p>
+
+              <p className="enroll-fingerprint-type">
+                กำลังลงทะเบียน
+                {enrollDialog.fingerprintType === "backup"
+                  ? "นิ้วสำรอง"
+                  : "นิ้วหลัก"}
+              </p>
+
+              <div className="enroll-progress">
+                {[1, 2, 3].map((step) => (
+                  <div
+                    key={step}
+                    className={`enroll-step ${enrollScanCount >= step
+                      ? "completed"
+                      : enrollScanCount === step - 1
+                        ? "active"
+                        : ""
+                      }`}
+                  >
+                    <div className="enroll-step-circle">
+                      {enrollScanCount >= step ? "✓" : step}
+                    </div>
+                    <span>ครั้งที่ {step}</span>
                   </div>
-                  <div className="enroll-progress-track">
-                    <div style={{ width: `${(enrollDialog.scanCount / 3) * 100}%` }} />
-                  </div>
-                  <p className="hint">กรุณาทำตามคำแนะนำและวางนิ้วบนเครื่องสแกน</p>
-                </>
-              ) : (
-                <>
-                  <div className={enrollDialog.status === "success" ? "success-modal-icon" : "confirm-modal-icon"}>
-                    {enrollDialog.status === "success" ? "✓" : "!"}
-                  </div>
-                  <h2>{enrollDialog.title}</h2>
-                  <p>{enrollDialog.message}</p>
-                  <div className="confirm-modal-actions">
-                    <button type="button" onClick={() => setEnrollDialog(null)}>
-                      ตกลง
-                    </button>
-                  </div>
-                </>
-              )}
+                ))}
+              </div>
+
+              <div className="enroll-progress-bar">
+                <div
+                  className="enroll-progress-fill"
+                  style={{
+                    width: `${(enrollScanCount / 3) * 100}%`,
+                  }}
+                />
+              </div>
+
+              <div className="enroll-instruction">
+                <div className="enroll-fingerprint-icon">◎</div>
+
+                <h3>
+                  {enrollScanCount === 0
+                    ? "กำลังเตรียมเครื่องสแกน..."
+                    : enrollScanCount >= 3
+                      ? "สแกนครบ 3 ครั้งแล้ว"
+                      : "กรุณาวางนิ้วบนเครื่องสแกน"}
+                </h3>
+
+                <p>{enrollMessage}</p>
+              </div>
+
+              <p className="enroll-warning">
+                กรุณาใช้ลายนิ้วมือเดิมในการสแกนให้ครบ 3 ครั้ง
+              </p>
+
             </div>
           </div>
         )}

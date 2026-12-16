@@ -1,6 +1,8 @@
 import os
 import requests
-
+from dotenv import load_dotenv
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+load_dotenv()
 from flask import Flask, jsonify, request, make_response
 from flask_cors import CORS
 from config.database import supabase
@@ -11,6 +13,8 @@ from routes.semesters import semesters_bp
 from routes.reports import reports_bp
 from routes.admin_auth import admin_auth_bp
 from routes.teacher_auth import teacher_auth_bp
+from services.admin_auth import get_current_admin
+from services.teacher_auth import get_current_teacher
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
@@ -30,7 +34,6 @@ CORS(
     supports_credentials=True
 )
 SCANNER_AGENT_URL = os.getenv("SCANNER_AGENT_URL", "").rstrip("/")
-SCANNER_AGENT_URL = os.getenv("SCANNER_AGENT_URL", "").rstrip("/")
 SCANNER_PROXY_TOKEN = os.getenv("SCANNER_PROXY_TOKEN", "")
 app.register_blueprint(checkin_bp)
 app.register_blueprint(users_bp)
@@ -39,6 +42,56 @@ app.register_blueprint(semesters_bp)
 app.register_blueprint(reports_bp)
 app.register_blueprint(admin_auth_bp)
 app.register_blueprint(teacher_auth_bp)
+
+
+@app.route("/api/scanner/auth-token", methods=["POST"])
+def scanner_auth_token():
+    secret = app.secret_key
+    if not secret:
+        return jsonify({
+            "success": False,
+            "message": "FLASK_SECRET_KEY is not configured"
+        }), 503
+
+    try:
+        admin = get_current_admin()
+        teacher = None if admin else get_current_teacher()
+
+        if not admin and not teacher:
+            response = jsonify({
+                "success": False,
+                "code": "AUTH_REQUIRED",
+                "message": "กรุณาเข้าสู่ระบบ Admin หรือ Teacher ก่อนลงทะเบียนลายนิ้วมือ"
+            })
+            response.headers["Cache-Control"] = "no-store"
+            return response, 401
+
+        current_user = admin or teacher
+        role = "admin" if admin else "teacher"
+        serializer = URLSafeTimedSerializer(
+            secret,
+            salt="fingerprint-scanner-enrollment-v1"
+        )
+        token = serializer.dumps({
+            "sub": str(current_user["id"]),
+            "role": role
+        })
+
+        response = jsonify({
+            "success": True,
+            "token": token,
+            "expires_in": 300,
+            "role": role
+        })
+        response.headers["Cache-Control"] = "no-store"
+        return response, 200
+
+    except Exception:
+        app.logger.exception("Scanner enrollment token issuance failed")
+        return jsonify({
+            "success": False,
+            "message": "ไม่สามารถออก Scanner Enrollment Token ได้"
+        }), 500
 
 @app.route("/api/health", methods=["GET"])
 def health_check():

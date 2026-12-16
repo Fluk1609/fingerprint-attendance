@@ -77,20 +77,32 @@ function MainLayout() {
     : scannerState === "checking" ? "#64748b" : "#b45309";
   const location = useLocation();
   const isCheckinPage = location.pathname === "/checkin";
+  const isLoggedIn = Boolean(admin || teacher);
+  const isAdmin = Boolean(admin);
+  const isTeacher = Boolean(teacher);
   return (
     <>
       <header className="topbar">
         <div className="brand">ระบบสแกนลายนิ้วมือ</div>
         <nav>
           <NavLink to="/" end>หน้าแรก</NavLink>
-          {/* <NavLink to="/student-profile">ประวัติการเข้าเรียน</NavLink> */}
           <NavLink to="/checkin">เช็คชื่อ</NavLink>
-          <NavLink to="/users">ผู้ใช้งาน</NavLink>
-          <NavLink to="/sections">กลุ่มเรียน</NavLink>
-          <NavLink to="/subjects">วิชา</NavLink>
-          <NavLink to="/reports">รายงาน</NavLink>
-          <NavLink to="/semesters">จัดการภาคเรียน</NavLink>
-          {admin && <NavLink to="/teachers">จัดการอาจารย์</NavLink>}
+
+          {isLoggedIn && (
+            <>
+              <NavLink to="/users">ผู้ใช้งาน</NavLink>
+              <NavLink to="/sections">กลุ่มเรียน</NavLink>
+              <NavLink to="/subjects">วิชา</NavLink>
+              <NavLink to="/reports">รายงาน</NavLink>
+            </>
+          )}
+
+          {isAdmin && (
+            <>
+              <NavLink to="/semesters">จัดการภาคเรียน</NavLink>
+              <NavLink to="/teachers">จัดการอาจารย์</NavLink>
+            </>
+          )}
         </nav>
       </header>
 

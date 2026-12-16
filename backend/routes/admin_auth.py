@@ -121,25 +121,26 @@ def admin_me():
 
 
 @admin_auth_bp.route("/api/admin/auth/logout", methods=["POST"])
-@admin_required
 def admin_logout():
     token = request.cookies.get(SESSION_COOKIE_NAME)
+    deletion_failed = False
 
     if token:
-        supabase.table("admin_sessions").delete().eq(
-            "token_hash", hash_token(token)
-        ).execute()
+        try:
+            supabase.table("admin_sessions").delete().eq(
+                "token_hash", hash_token(token)
+            ).execute()
+        except Exception:
+            deletion_failed = True
+            current_app.logger.exception("Admin logout session deletion failed")
 
     response = make_response(jsonify({
-        "success": True,
-        "message": "ออกจากระบบสำเร็จ"
+        "success": not deletion_failed,
+        "message": "ออกจากระบบสำเร็จ" if not deletion_failed else "ลบ Session ในฐานข้อมูลไม่สำเร็จ"
     }))
-    response.delete_cookie(
-        SESSION_COOKIE_NAME,
-        **cookie_options()
-    )
-    return response, 200
-
+    response.delete_cookie(SESSION_COOKIE_NAME, **cookie_options())
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200 if not deletion_failed else 500
 
 @admin_auth_bp.route("/api/admin/accounts", methods=["GET"])
 @admin_required
