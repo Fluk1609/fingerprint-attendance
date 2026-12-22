@@ -87,6 +87,7 @@ function MainLayout() {
         <nav>
           <NavLink to="/" end>หน้าแรก</NavLink>
           <NavLink to="/checkin">เช็คชื่อ</NavLink>
+          <NavLink to="/student-verification">ตรวจสอบนักศึกษา</NavLink>
 
           {isLoggedIn && (
             <>

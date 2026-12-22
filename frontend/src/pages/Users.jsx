@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { scannerRequest } from "../services/scanner-agent.service";
+import {
+  scannerRequest,
+  getScannerEnrollmentToken,
+} from "../services/scanner-agent.service";
 import { adminFetch } from "../services/admin-auth.service";
 
 const API_BASE_URL = (
@@ -262,13 +265,14 @@ function Users() {
   };
 
   // Enroll fingerprint through the local Scanner Agent.
-  // Progress and final result are displayed in a popup instead of on the button.
+  // Every enrollment endpoint must receive the short-lived admin token.
   const handleEnroll = async (user, fingerprintType = "primary", restart = false) => {
     const session = await adminFetch(`${API_BASE_URL}/api/admin/auth/me`, { method: "GET" });
     if (!session.ok) return;
     if (enrollingUserId !== null) return;
 
     const fingerprintLabel = fingerprintType === "backup" ? "นิ้วสำรอง" : "นิ้วหลัก";
+    let enrollmentToken = null;
 
     try {
       setEnrollingUserId(user.id);
@@ -281,15 +285,22 @@ function Users() {
         scanCount: 0,
       });
 
+      enrollmentToken = await getScannerEnrollmentToken();
+
       if (restart) {
         await scannerRequest("/api/scanner/enroll/cancel", {
           method: "POST",
+          enrollmentToken,
         });
       }
 
       await scannerRequest("/api/scanner/enroll/start", {
         method: "POST",
-        body: JSON.stringify({ user_id: user.id, fingerprint_type: fingerprintType }),
+        enrollmentToken,
+        body: JSON.stringify({
+          user_id: user.id,
+          fingerprint_type: fingerprintType,
+        }),
       });
 
       for (let scan = 1; scan <= 3; scan += 1) {
@@ -302,7 +313,7 @@ function Users() {
 
         const captureData = await scannerRequest(
           "/api/scanner/enroll/capture",
-          { method: "POST" }
+          { method: "POST", enrollmentToken }
         );
 
         setEnrollDialog((prev) => ({
@@ -321,6 +332,7 @@ function Users() {
 
       await scannerRequest("/api/scanner/enroll/finish", {
         method: "POST",
+        enrollmentToken,
       });
 
       setFormMessage("");
@@ -344,7 +356,7 @@ function Users() {
       }
 
       const errorMessage = err.status === 401
-        ? "กรุณา Pair เครื่องสแกนก่อนลงทะเบียน"
+        ? "กรุณาเข้าสู่ระบบใหม่หรือตรวจสอบสิทธิ์ผู้ดูแลระบบ"
         : err.message || "เกิดข้อผิดพลาดในการลงทะเบียน";
 
       setEnrollDialog({
@@ -356,15 +368,14 @@ function Users() {
         scanCount: 0,
       });
 
-      // A 409 means another enrollment is active. Do not cancel it here:
-      // the user must explicitly confirm before it is replaced.
-      if (err.status !== 409) {
+      if (err.status !== 409 && enrollmentToken) {
         try {
           await scannerRequest("/api/scanner/enroll/cancel", {
             method: "POST",
+            enrollmentToken,
           });
-        } catch {
-          // Scanner Agent may be offline.
+        } catch (cancelError) {
+          console.warn("Unable to cancel fingerprint enrollment:", cancelError);
         }
       }
     } finally {

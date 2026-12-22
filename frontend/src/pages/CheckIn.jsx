@@ -593,8 +593,8 @@ function CheckIn() {
                             </p>
 
                             <p>
-                                <strong>กลุ่มเรียน:</strong>{" "}
-                                {currentSubject.section_id ?? "-"}
+                                <strong>Section:</strong>{" "}
+                                {currentSubject.section_name ?? "-"}
                             </p>
 
                             <p>

@@ -11,6 +11,13 @@ const features = [
     access: "public",
   },
   {
+    to: "/student-verification",
+    icon: "🔎",
+    title: "Student Verification",
+    description: "สแกนลายนิ้วมือเพื่อตรวจสอบข้อมูลนักศึกษาและรายวิชาที่ลงทะเบียน",
+    access: "public",
+  },
+  {
     to: "/users",
     icon: "👥",
     title: "User Management",

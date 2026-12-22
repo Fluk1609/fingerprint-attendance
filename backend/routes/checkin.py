@@ -1,5 +1,7 @@
 import os
 import hmac
+import time
+import httpx
 from flask import Blueprint, jsonify, request, current_app
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
@@ -9,6 +11,29 @@ from config.database import supabase
 checkin_bp = Blueprint("checkin", __name__)
 
 THAI_TZ = ZoneInfo("Asia/Bangkok")
+
+
+def execute_with_retry(query, retries=3, base_delay=0.5):
+    """
+    Execute a read-only Supabase query with a small retry window for
+    transient HTTP transport failures (for example, Server disconnected).
+    Do not use this helper for INSERT/UPDATE/DELETE operations.
+    """
+    for attempt in range(retries):
+        try:
+            return query.execute()
+        except httpx.TransportError:
+            if attempt >= retries - 1:
+                raise
+            delay = base_delay * (2 ** attempt)
+            current_app.logger.warning(
+                "Supabase connection failed; retrying read query (%s/%s) in %.1fs",
+                attempt + 1,
+                retries - 1,
+                delay,
+                exc_info=True,
+            )
+            time.sleep(delay)
 
 
 def require_scanner_agent():
@@ -23,11 +48,10 @@ def require_scanner_agent():
 
 def get_active_semester():
     response = (
-        supabase.table("semesters")
+        execute_with_retry(supabase.table("semesters")
         .select("id, semester_name, start_date, end_date")
         .eq("is_active", True)
-        .limit(1)
-        .execute()
+        .limit(1))
     )
     if not response.data:
         return None
@@ -57,12 +81,11 @@ def get_current_subject():
         return None
 
     response = (
-        supabase.table("subjects")
+        execute_with_retry(supabase.table("subjects")
         .select(
-            "id, code, name, section_id, class_days, "
+            "id, code, name, section_name, class_days, "
             "start_time, end_time, late_after_minutes"
-        )
-        .execute()
+        ))
     )
     weekday = now.strftime("%A")
     current_time = now.time().replace(tzinfo=None)
@@ -132,7 +155,7 @@ def api_current_subject():
             "id": subject.get("id"),
             "code": subject.get("code"),
             "name": subject.get("name"),
-            "section_id": subject.get("section_id"),
+            "section_name": subject.get("section_name"),
             "class_days": subject.get("class_days") or [],
             "start_time": str(subject.get("start_time") or "")[:5],
             "end_time": str(subject.get("end_time") or "")[:5],
@@ -181,7 +204,7 @@ def api_fingerprint_templates():
         return jsonify({"success": False, "message": "Scanner Agent authentication failed"}), 401
     try:
         response = (
-            supabase.table("users")
+            execute_with_retry(supabase.table("users")
             .select(
                 "id, fingerprint_id, fingerprint_template, "
                 "fingerprint_id_backup, fingerprint_template_backup"
@@ -189,8 +212,7 @@ def api_fingerprint_templates():
             .or_(
                 "fingerprint_template.not.is.null,"
                 "fingerprint_template_backup.not.is.null"
-            )
-            .execute()
+            ))
         )
 
         templates = []
@@ -258,26 +280,24 @@ def api_record_checkin():
         # A matched scanner ID can belong to either the primary or backup
         # fingerprint column. Both resolve to the same users.id.
         user_response = (
-            supabase.table("users")
+            execute_with_retry(supabase.table("users")
             .select(
                 "id, student_id, full_name, department, "
-                "fingerprint_id, fingerprint_id_backup, section_id"
+                "fingerprint_id, fingerprint_id_backup"
             )
             .eq("fingerprint_id", fingerprint_id)
-            .limit(1)
-            .execute()
+            .limit(1))
         )
 
         if not user_response.data:
             user_response = (
-                supabase.table("users")
+                execute_with_retry(supabase.table("users")
                 .select(
                     "id, student_id, full_name, department, "
-                    "fingerprint_id, fingerprint_id_backup, section_id"
+                    "fingerprint_id, fingerprint_id_backup"
                 )
                 .eq("fingerprint_id_backup", fingerprint_id)
-                .limit(1)
-                .execute()
+                .limit(1))
             )
 
         if not user_response.data:
@@ -292,22 +312,54 @@ def api_record_checkin():
         subject = get_current_subject() if semester else None
 
         if subject:
-            user_section_id = user.get("section_id")
-            subject_section_id = subject.get("section_id")
+            # Enrollment is the source of truth. Section is stored as text.
+            subject_section = str(subject.get("section_name") or "").strip()
 
-            if (
-                user_section_id is None
-                or subject_section_id is None
-                or str(user_section_id) != str(subject_section_id)
-            ):
+            if not subject_section:
+                current_app.logger.error(
+                    "Current subject id=%s has no section_name",
+                    subject.get("id")
+                )
+                return jsonify({
+                    "success": False,
+                    "matched": True,
+                    "enrollment_required": True,
+                    "message": "ไม่สามารถเช็คชื่อได้ เนื่องจากรายวิชายังไม่ได้กำหนด Section"
+                }), 409
+
+            enrollment_response = (
+                execute_with_retry(supabase.table("subject_students")
+                .select("id, section_name")
+                .eq("student_id", user["id"])
+                .eq("subject_id", subject["id"])
+                .limit(1))
+            )
+            enrollment_rows = enrollment_response.data or []
+
+            if not enrollment_rows:
+                return jsonify({
+                    "success": False,
+                    "matched": True,
+                    "not_enrolled": True,
+                    "message": (
+                        f"ไม่สามารถเช็คชื่อได้ เนื่องจากไม่มีรายชื่อในวิชา "
+                        f"{subject.get('code') or ''} Section {subject_section}"
+                    )
+                }), 403
+
+            enrolled_section = str(
+                enrollment_rows[0].get("section_name") or ""
+            ).strip()
+
+            if enrolled_section != subject_section:
                 return jsonify({
                     "success": False,
                     "matched": True,
                     "section_mismatch": True,
                     "message": (
-                        f"ไม่สามารถเช็คชื่อได้ เนื่องจากผู้ใช้อยู่ Section "
-                        f"{user_section_id} แต่รายวิชานี้เป็น Section "
-                        f"{subject_section_id}"
+                        f"ไม่สามารถเช็คชื่อได้ เนื่องจากลงทะเบียน Section "
+                        f"{enrolled_section or '-'} แต่รายวิชานี้เป็น Section "
+                        f"{subject_section}"
                     )
                 }), 403
 
@@ -338,7 +390,7 @@ def api_record_checkin():
             duplicate_query = duplicate_query.eq("subject_id", subject_id)
         else:
             duplicate_query = duplicate_query.is_("subject_id", "null")
-        duplicate = duplicate_query.limit(1).execute()
+        duplicate = execute_with_retry(duplicate_query.limit(1))
 
         if duplicate.data:
             existing = duplicate.data[0]
@@ -400,15 +452,14 @@ def api_recent_scans():
         limit = max(1, min(limit, 100))
         statistics = get_attendance_statistics()
         response = (
-            supabase.table("scan_logs")
+            execute_with_retry(supabase.table("scan_logs")
             .select("""
                 id, user_id, scanned_at, status, fingerprint_id, subject_id,
                 users (student_id, full_name, department),
                 subjects (id, code, name)
             """)
             .order("scanned_at", desc=True)
-            .limit(limit)
-            .execute()
+            .limit(limit))
         )
         rows = []
         for row in response.data or []:
@@ -470,7 +521,7 @@ def api_my_attendance_history():
             # ค้นหาชื่อ-นามสกุลแบบไม่สนใจตัวพิมพ์เล็ก/ใหญ่
             users_query = users_query.ilike("full_name", search_value)
 
-        user_response = users_query.limit(2).execute()
+        user_response = execute_with_retry(users_query.limit(2))
         matched_users = user_response.data or []
 
         if not matched_users:
@@ -490,7 +541,7 @@ def api_my_attendance_history():
 
         # ดึงประวัติการเช็คชื่อของผู้ใช้
         logs_response = (
-            supabase.table("scan_logs")
+            execute_with_retry(supabase.table("scan_logs")
             .select("""
                 id,
                 user_id,
@@ -506,8 +557,7 @@ def api_my_attendance_history():
             """)
             .eq("user_id", user["id"])
             .order("scanned_at", desc=True)
-            .limit(500)
-            .execute()
+            .limit(500))
         )
 
         history = []
@@ -573,13 +623,17 @@ def get_attendance_statistics():
     if today < semester_start:
         return {}
 
-    subjects_response = supabase.table("subjects").select(
-        "id, section_id, class_days, end_time"
-    ).execute()
+    subjects_response = execute_with_retry(supabase.table("subjects").select(
+        "id, section_name, class_days, end_time"
+    ))
     subjects = subjects_response.data or []
 
-    users_response = supabase.table("users").select("id, section_id").execute()
-    users = users_response.data or []
+    # ดึง Section ของนักศึกษาแยกตามรายวิชา
+    enrollments_response = (
+        execute_with_retry(supabase.table("subject_students")
+        .select("student_id, subject_id, section_name"))
+    )
+    enrollments = enrollments_response.data or []
 
     start_datetime = datetime.combine(semester_start, datetime.min.time(), tzinfo=THAI_TZ)
     end_datetime = datetime.combine(statistics_end, datetime.max.time(), tzinfo=THAI_TZ)
@@ -589,13 +643,12 @@ def get_attendance_statistics():
     page_size = 1000
     while True:
         response = (
-            supabase.table("scan_logs")
+            execute_with_retry(supabase.table("scan_logs")
             .select("user_id, subject_id, scanned_at, status")
             .gte("scanned_at", start_datetime.isoformat())
             .lte("scanned_at", end_datetime.isoformat())
             .order("scanned_at", desc=False)
-            .range(offset, offset + page_size - 1)
-            .execute()
+            .range(offset, offset + page_size - 1))
         )
         batch = response.data or []
         scan_logs.extend(batch)
@@ -625,7 +678,7 @@ def get_attendance_statistics():
     statistics = {}
     for subject in subjects:
         subject_id = subject.get("id")
-        section_id = subject.get("section_id")
+        section_name = subject.get("section_name")
         class_days = normalize_class_days(subject.get("class_days"))
         end_time = parse_subject_end_time(subject.get("end_time"))
         if not class_days or not end_time:
@@ -642,16 +695,163 @@ def get_attendance_statistics():
                     class_dates.add(current_date)
             current_date += timedelta(days=1)
 
-        section_users = [
-            user for user in users
-            if str(user.get("section_id")) == str(section_id)
+        subject_enrollments = [
+            enrollment for enrollment in enrollments
+            if str(enrollment.get("subject_id")) == str(subject_id)
+            and str(enrollment.get("section_name") or "").strip()
+                == str(section_name or "").strip()
         ]
-        for user in section_users:
-            user_id = user.get("id")
+
+        for enrollment in subject_enrollments:
+            user_id = enrollment.get("student_id")
             key = (str(user_id), str(subject_id))
             attended = attended_dates.get(key, set()).intersection(class_dates)
+
             statistics[key] = {
                 "attended_count": len(attended),
                 "absent_count": len(class_dates) - len(attended)
             }
     return statistics
+
+
+# =========================================================
+# Scanner Agent: Verify student identity and enrollment
+# Does NOT create scan_logs or attendance records.
+# =========================================================
+
+@checkin_bp.route("/api/checkin/verify-student", methods=["POST"])
+def api_verify_student():
+    if not require_scanner_agent():
+        return jsonify({"success": False, "message": "Scanner Agent authentication failed"}), 401
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        fingerprint_id = str(int(payload.get("fingerprint_id")))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "message": "fingerprint_id ไม่ถูกต้อง"}), 400
+
+    try:
+        user_response = (
+            execute_with_retry(supabase.table("users")
+            .select(
+                "id, student_id, full_name, email, department, "
+                "group_id, fingerprint_id, fingerprint_id_backup"
+            )
+            .eq("fingerprint_id", fingerprint_id)
+            .limit(1))
+        )
+
+        if not user_response.data:
+            user_response = (
+                execute_with_retry(supabase.table("users")
+                .select(
+                    "id, student_id, full_name, email, department, "
+                    "group_id, fingerprint_id, fingerprint_id_backup"
+                )
+                .eq("fingerprint_id_backup", fingerprint_id)
+                .limit(1))
+            )
+
+        # The primary template endpoint falls back to users.id when
+        # fingerprint_id is NULL, so support that same legacy mapping here.
+        if not user_response.data:
+            user_response = (
+                execute_with_retry(supabase.table("users")
+                .select(
+                    "id, student_id, full_name, email, department, "
+                    "group_id, fingerprint_id, fingerprint_id_backup"
+                )
+                .eq("id", fingerprint_id)
+                .limit(1))
+            )
+
+        if not user_response.data:
+            return jsonify({
+                "success": False,
+                "matched": False,
+                "message": "ไม่พบข้อมูลนักศึกษาที่ตรงกับลายนิ้วมือนี้"
+            }), 404
+
+        user = user_response.data[0]
+        group_name = None
+        if user.get("group_id") is not None:
+            group_response = (
+                execute_with_retry(supabase.table("groups")
+                .select("name")
+                .eq("id", user["group_id"])
+                .limit(1))
+            )
+            if group_response.data:
+                group_name = group_response.data[0].get("name")
+
+        enrollment_response = (
+            execute_with_retry(supabase.table("subject_students")
+            .select("id, subject_id, section_name, created_at")
+            .eq("student_id", user["id"])
+            .order("created_at", desc=False))
+        )
+        enrollments = enrollment_response.data or []
+        subject_ids = list({
+            row.get("subject_id")
+            for row in enrollments
+            if row.get("subject_id") is not None
+        })
+
+        subjects_by_id = {}
+        if subject_ids:
+            subjects_response = (
+                execute_with_retry(supabase.table("subjects")
+                .select("id, code, name, section_name, class_days, start_time, end_time")
+                .in_("id", subject_ids))
+            )
+            subjects_by_id = {
+                str(row["id"]): row
+                for row in (subjects_response.data or [])
+            }
+
+        registered_subjects = []
+        for enrollment in enrollments:
+            subject = subjects_by_id.get(str(enrollment.get("subject_id")))
+            if not subject:
+                continue
+            registered_subjects.append({
+                "enrollment_id": enrollment.get("id"),
+                "subject_id": subject.get("id"),
+                "code": subject.get("code"),
+                "name": subject.get("name"),
+                "section_name": enrollment.get("section_name"),
+                "subject_section_name": subject.get("section_name"),
+                "class_days": subject.get("class_days") or [],
+                "start_time": subject.get("start_time"),
+                "end_time": subject.get("end_time"),
+                "enrolled_at": enrollment.get("created_at"),
+                "section_matches": (
+                    str(enrollment.get("section_name") or "").strip()
+                    == str(subject.get("section_name") or "").strip()
+                )
+            })
+
+        return jsonify({
+            "success": True,
+            "matched": True,
+            "user": {
+                "id": user.get("id"),
+                "student_id": user.get("student_id"),
+                "full_name": user.get("full_name"),
+                "email": user.get("email"),
+                "department": user.get("department"),
+                "group_id": user.get("group_id"),
+                "group_name": group_name,
+                "has_primary_fingerprint": bool(user.get("fingerprint_id")),
+                "has_backup_fingerprint": bool(user.get("fingerprint_id_backup"))
+            },
+            "subjects": registered_subjects,
+            "subject_count": len(registered_subjects)
+        }), 200
+
+    except Exception:
+        current_app.logger.exception("Unable to verify student fingerprint")
+        return jsonify({
+            "success": False,
+            "message": "ไม่สามารถดึงข้อมูลนักศึกษาได้"
+        }), 500

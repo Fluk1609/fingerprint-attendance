@@ -4,6 +4,7 @@ import { useAdminAuth } from "./auth/AdminAuthProvider";
 import MainLayout from "./layouts/MainLayout";
 import Home from "./pages/Home";
 import CheckIn from "./pages/CheckIn";
+import StudentVerification from "./pages/StudentVerification";
 import Users from "./pages/Users";
 import Sections from "./pages/Sections";
 import Subjects from "./pages/Subjects";
@@ -41,6 +42,7 @@ function App() {
         <Route element={<MainLayout />}>
           <Route path="/" element={<Home />} />
           <Route path="/checkin" element={<CheckIn />} />
+          <Route path="/student-verification" element={<StudentVerification />} />
           <Route path="/users" element={<RequireAuth><Users /></RequireAuth>} />
           <Route path="/sections" element={<RequireAuth><Sections /></RequireAuth>} />
           <Route path="/subjects" element={<RequireAuth><Subjects /></RequireAuth>} />

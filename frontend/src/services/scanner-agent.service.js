@@ -77,3 +77,9 @@ export async function restartEnrollment(userId, fingerprintType = "primary") {
     }),
   });
 }
+
+export function verifyStudentFingerprint() {
+  return scannerRequest("/api/scanner/verify-student", {
+    method: "POST",
+  });
+}

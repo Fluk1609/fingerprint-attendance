@@ -21,6 +21,7 @@ load_dotenv(CONFIG_PATH)
 
 
 app = Flask(__name__)
+AGENT_VERSION = "2026.12.22-student-verification-healthfix"
 
 FRONTEND_ORIGINS = [
     "http://localhost:5173",
@@ -34,6 +35,18 @@ CLOUD_API_URL = os.getenv("CLOUD_API_URL", "").rstrip("/")
 SCANNER_AGENT_TOKEN = os.getenv("SCANNER_AGENT_TOKEN", "")
 FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "")
 ENROLLMENT_TOKEN_MAX_AGE = 300
+
+# Student verification template cache.
+# A short TTL reduces repeated Cloud API calls; stale data is used only when
+# Cloud temporarily rate-limits or is unavailable.
+VERIFICATION_TEMPLATE_CACHE_TTL = 60
+VERIFICATION_TEMPLATE_RETRY_COUNT = 2
+VERIFICATION_TEMPLATE_RETRY_DELAY = 1.0
+verification_template_cache = {
+    "templates": None,
+    "fetched_at": 0.0,
+}
+verification_template_cache_lock = threading.Lock()
 
 
 CORS(app, resources={r"/api/scanner/*": {"origins": FRONTEND_ORIGINS}})
@@ -69,6 +82,110 @@ def cloud_headers():
     if not CLOUD_API_URL or not SCANNER_AGENT_TOKEN:
         raise RuntimeError("ยังไม่ได้ตั้งค่า CLOUD_API_URL หรือ SCANNER_AGENT_TOKEN")
     return {"X-Scanner-Agent-Token": SCANNER_AGENT_TOKEN}
+
+
+def get_verification_templates():
+    """
+    Return fingerprint templates for Student Verification.
+
+    Uses a 60-second cache to reduce Cloud API traffic. If the cache has
+    previously been populated, it may be used as a stale fallback when the
+    Cloud API responds with 429 or a server/network error.
+    """
+    now = time.monotonic()
+
+    with verification_template_cache_lock:
+        cached_templates = verification_template_cache["templates"]
+        fetched_at = verification_template_cache["fetched_at"]
+
+        if (
+            cached_templates is not None
+            and now - fetched_at < VERIFICATION_TEMPLATE_CACHE_TTL
+        ):
+            return cached_templates, True
+
+        last_status = None
+        last_message = None
+
+        for attempt in range(VERIFICATION_TEMPLATE_RETRY_COUNT + 1):
+            try:
+                response = requests.get(
+                    f"{CLOUD_API_URL}/api/checkin/fingerprint-templates",
+                    headers=cloud_headers(),
+                    timeout=(10, 60),
+                )
+
+                if response.status_code == 429:
+                    last_status = 429
+                    last_message = "Cloud API จำกัดจำนวนการเรียกใช้งาน (HTTP 429)"
+
+                    if attempt < VERIFICATION_TEMPLATE_RETRY_COUNT:
+                        retry_after = response.headers.get("Retry-After", "")
+                        try:
+                            delay = float(retry_after)
+                        except (TypeError, ValueError):
+                            delay = VERIFICATION_TEMPLATE_RETRY_DELAY
+                        time.sleep(max(0.2, min(delay, 3.0)))
+                        continue
+                    break
+
+                if not response.ok:
+                    last_status = response.status_code
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = {}
+                    last_message = (
+                        payload.get("message")
+                        or f"โหลดข้อมูลลายนิ้วมือไม่สำเร็จ (HTTP {response.status_code})"
+                    )
+                    break
+
+                try:
+                    payload = response.json()
+                except ValueError:
+                    payload = {}
+
+                templates = payload.get("templates", [])
+                if not isinstance(templates, list):
+                    raise RuntimeError("รูปแบบข้อมูล Fingerprint Templates จาก Cloud API ไม่ถูกต้อง")
+
+                verification_template_cache["templates"] = templates
+                verification_template_cache["fetched_at"] = time.monotonic()
+                return templates, False
+
+            except requests.RequestException as exc:
+                last_message = "ไม่สามารถเชื่อมต่อ Cloud API เพื่อโหลดข้อมูลลายนิ้วมือได้"
+                app.logger.warning(
+                    "Student verification template request failed (%s/%s): %s",
+                    attempt + 1,
+                    VERIFICATION_TEMPLATE_RETRY_COUNT + 1,
+                    exc,
+                )
+                if attempt < VERIFICATION_TEMPLATE_RETRY_COUNT:
+                    time.sleep(VERIFICATION_TEMPLATE_RETRY_DELAY)
+
+        # Stale-if-error: do not fail verification solely because Cloud is
+        # temporarily rate-limiting, provided we have previously loaded templates.
+        if cached_templates is not None:
+            app.logger.warning(
+                "Using cached fingerprint templates after Cloud API failure: %s",
+                last_message or last_status,
+            )
+            return cached_templates, True
+
+        if last_status == 429:
+            raise RuntimeError(
+                "Cloud API จำกัดจำนวนการเรียกใช้งาน (HTTP 429) และยังไม่มีข้อมูลลายนิ้วมือสำรองใน Cache"
+            )
+
+        raise RuntimeError(last_message or "โหลดข้อมูลลายนิ้วมือจาก Cloud API ไม่สำเร็จ")
+
+
+def invalidate_verification_template_cache():
+    with verification_template_cache_lock:
+        verification_template_cache["templates"] = None
+        verification_template_cache["fetched_at"] = 0.0
 
 
 def capture_fingerprint(timeout=30, reconnect_timeout=60, retry_interval=2):
@@ -326,10 +443,51 @@ def validate_scanner_request():
 
 @app.get("/api/scanner/health")
 def scanner_health():
-    return jsonify({
-        "success": True,
-        **scanner_status
-    }), 200
+    """
+    ตรวจสอบสถานะอุปกรณ์จาก ZKFingerSDK จริงทุกครั้งที่เรียก Health API
+    ใช้ scanner_lock ร่วมกับ Capture/Enroll เพื่อไม่ให้ SDK ถูกเรียกซ้อนกัน
+    """
+    with scanner_lock:
+        zkfp = None
+        initialized = False
+
+        try:
+            zkfp = ZKFP2()
+            zkfp.Init()
+            initialized = True
+
+            count = int(zkfp.GetDeviceCount() or 0)
+
+            if count > 0:
+                set_scanner_status(True, count, "Scanner is ready")
+            else:
+                set_scanner_status(
+                    False, 0, "No fingerprint scanner detected"
+                )
+
+            return jsonify({
+                "success": True,
+                **scanner_status
+            }), 200
+
+        except Exception:
+            app.logger.exception("Scanner health check failed")
+            set_scanner_status(
+                False, 0, "Unable to initialize or detect scanner"
+            )
+            return jsonify({
+                "success": False,
+                **scanner_status
+            }), 500
+
+        finally:
+            if zkfp is not None and initialized:
+                try:
+                    zkfp.Terminate()
+                except Exception:
+                    app.logger.exception(
+                        "Unable to terminate SDK after health check"
+                    )
 
 @app.post("/api/scanner/enroll/start")
 def enroll_start():
@@ -616,6 +774,117 @@ def enroll_cancel():
             "templates": []
         })
     return jsonify({"success": True, "message": "ยกเลิกการลงทะเบียนแล้ว"}), 200
+
+
+
+
+@app.post("/api/scanner/verify-student")
+def scanner_verify_student():
+    """Capture first so the scanner starts immediately, then identify without attendance logging."""
+    try:
+        headers = cloud_headers()
+
+        # Start the physical scanner before waiting for Cloud API.
+        # This makes the device illuminate/respond immediately after the user clicks Scan.
+        with scanner_lock:
+            captured = capture_fingerprint(timeout=30)
+
+        # Load templates after capture. The short-lived cache mitigates HTTP 429.
+        enrolled_templates, templates_from_cache = get_verification_templates()
+
+        if not enrolled_templates:
+            return jsonify({
+                "success": False,
+                "matched": False,
+                "code": "NO_ENROLLED_TEMPLATES",
+                "message": "ยังไม่มีผู้ใช้ลงทะเบียนลายนิ้วมือ"
+            }), 404
+
+        # Identify using the captured template. This opens the SDK database,
+        # but does not create an attendance record.
+        with scanner_lock:
+            matched = identify_fingerprint(captured, enrolled_templates)
+
+        if not matched:
+            return jsonify({
+                "success": False,
+                "matched": False,
+                "code": "FINGERPRINT_NOT_MATCHED",
+                "message": "ไม่พบลายนิ้วมือในระบบ กรุณาลองอีกครั้ง"
+            }), 404
+
+        verify_response = requests.post(
+            f"{CLOUD_API_URL}/api/checkin/verify-student",
+            json={"fingerprint_id": matched["fingerprint_id"]},
+            headers=headers,
+            timeout=30
+        )
+
+        try:
+            verify_data = verify_response.json()
+        except ValueError:
+            verify_data = {}
+
+        if not verify_response.ok:
+            status_code = (
+                verify_response.status_code
+                if 400 <= verify_response.status_code < 500
+                else 502
+            )
+            return jsonify({
+                "success": False,
+                "matched": verify_data.get("matched", True),
+                "code": verify_data.get("code", "STUDENT_LOOKUP_FAILED"),
+                "message": verify_data.get("message") or
+                    f"ตรวจสอบข้อมูลไม่สำเร็จ (HTTP {verify_response.status_code})"
+            }), status_code
+
+        return jsonify({
+            "success": True,
+            "matched": True,
+            "score": matched.get("score"),
+            "user": verify_data.get("user"),
+            "subjects": verify_data.get("subjects", []),
+            "subject_count": verify_data.get("subject_count", 0),
+            "templates_from_cache": templates_from_cache,
+            "message": verify_data.get(
+                "message", "ตรวจสอบข้อมูลนักศึกษาสำเร็จ"
+            )
+        }), 200
+
+    except TimeoutError as exc:
+        return jsonify({
+            "success": False,
+            "message": str(exc)
+        }), 408
+
+    except ConnectionError as exc:
+        app.logger.warning(
+            "Fingerprint scanner is disconnected during verification: %s",
+            exc
+        )
+        set_scanner_status(False, 0, "Scanner is disconnected")
+        return jsonify({
+            "success": False,
+            "scanner_connected": False,
+            "message": str(exc)
+        }), 503
+
+    except requests.RequestException:
+        app.logger.exception(
+            "Cloud API request failed during student verification"
+        )
+        return jsonify({
+            "success": False,
+            "message": "ไม่สามารถเชื่อมต่อ Cloud API ได้"
+        }), 502
+
+    except Exception as exc:
+        app.logger.exception("Student fingerprint verification failed")
+        return jsonify({
+            "success": False,
+            "message": str(exc)
+        }), 500
 
 
 if __name__ == "__main__":
