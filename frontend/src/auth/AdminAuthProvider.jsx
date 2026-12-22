@@ -238,12 +238,6 @@ export default function AdminAuthProvider({ children }) {
               </button>
             </div>
 
-            {role === "teacher" && !showTeacherForm && (
-              <button type="button" className="teacher-add-button" onClick={openAddTeacher} disabled={busy}>
-                + เพิ่มอาจารย์
-              </button>
-            )}
-
             {showTeacherForm ? (
               <div className="teacher-create-form">
                 <h3>เพิ่มบัญชีอาจารย์</h3>

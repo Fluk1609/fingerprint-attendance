@@ -86,15 +86,15 @@ function Sections() {
 
       setResultDialog({
         type: "success",
-        title: "เพิ่ม Section สำเร็จ!",
-        message: `เพิ่ม Section "${name}" เรียบร้อยแล้ว`,
+        title: "เพิ่ม กลุ่มเรียน สำเร็จ!",
+        message: `เพิ่ม กลุ่มเรียน "${name}" เรียบร้อยแล้ว`,
       });
     } catch (err) {
-      console.error("Create section error:", err);
+      console.error("Create Group error:", err);
       setResultDialog({
         type: "error",
-        title: "เพิ่ม Section ไม่สำเร็จ",
-        message: err.message || "เกิดข้อผิดพลาดในการเพิ่ม Section",
+        title: "เพิ่ม กลุ่มเรียน ไม่สำเร็จ",
+        message: err.message || "เกิดข้อผิดพลาดในการเพิ่ม กลุ่มเรียน",
       });
     } finally {
       setSaving(false);
@@ -106,8 +106,8 @@ function Sections() {
   const handleDelete = (section) => {
     setConfirmDialog({
       section,
-      title: "ยืนยันการลบ Section",
-      message: `ต้องการลบ Section "${section.name}" ใช่หรือไม่?`,
+      title: "ยืนยันการลบ กลุ่มเรียน",
+      message: `ต้องการลบ กลุ่มเรียน "${section.name}" ใช่หรือไม่?`,
       confirmText: "ยืนยันการลบ",
     });
   };
@@ -142,16 +142,16 @@ function Sections() {
 
       setResultDialog({
         type: "success",
-        title: "ลบ Section สำเร็จ!",
-        message: `ลบ Section "${section.name}" เรียบร้อยแล้ว`,
+        title: "ลบ กลุ่มเรียน สำเร็จ!",
+        message: `ลบ กลุ่มเรียน "${section.name}" เรียบร้อยแล้ว`,
       });
     } catch (err) {
-      console.error("Delete section error:", err);
+      console.error("Delete group error:", err);
       setConfirmDialog(null);
       setResultDialog({
         type: "error",
-        title: "ลบ Section ไม่สำเร็จ",
-        message: err.message || "เกิดข้อผิดพลาดในการลบ Section",
+        title: "ลบ กลุ่มเรียน ไม่สำเร็จ",
+        message: err.message || "เกิดข้อผิดพลาดในการลบ กลุ่มเรียน",
       });
     } finally {
       setActionLoading(false);
@@ -170,18 +170,18 @@ function Sections() {
 
       {/* Add Section */}
       <div className="card">
-        <h2>เพิ่ม Section</h2>
+        <h2>เพิ่ม กลุ่มเรียน</h2>
 
         <form className="form-grid" onSubmit={handleSubmit}>
           <div className="field">
-            <label htmlFor="section_name">ชื่อ Section</label>
+            <label htmlFor="section_name">ชื่อ กลุ่มเรียน</label>
 
             <input
               type="text"
               id="section_name"
               name="name"
               maxLength={100}
-              placeholder="ชื่อ Section"
+              placeholder="ชื่อ กลุ่มเรียน"
               value={sectionName}
               onChange={(event) => {
                 setSectionName(event.target.value);
@@ -193,7 +193,7 @@ function Sections() {
 
           <div className="field submit">
             <button type="submit" disabled={saving}>
-              {saving ? "กำลังบันทึก..." : "เพิ่ม Section"}
+              {saving ? "กำลังบันทึก..." : "เพิ่มกลุ่มเรียน"}
             </button>
 
           </div>
@@ -202,7 +202,7 @@ function Sections() {
 
       {/* Section List */}
       <div className="card">
-        <h2>รายการ Section ({sections.length})</h2>
+        <h2>รายการกลุ่มเรียน ({sections.length})</h2>
 
         {error && (
           <p className="hint" role="alert">
@@ -215,7 +215,7 @@ function Sections() {
             <thead>
               <tr>
                 <th>ID</th>
-                <th>ชื่อ Section</th>
+                <th>ชื่อกลุ่มเรียน</th>
                 <th>จัดการ</th>
               </tr>
             </thead>

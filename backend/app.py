@@ -9,6 +9,7 @@ from config.database import supabase
 from routes.checkin import checkin_bp
 from routes.users import users_bp
 from routes.subjects import subjects_bp
+from routes.subject_students import subject_students_bp
 from routes.semesters import semesters_bp
 from routes.reports import reports_bp
 from routes.admin_auth import admin_auth_bp
@@ -38,6 +39,7 @@ SCANNER_PROXY_TOKEN = os.getenv("SCANNER_PROXY_TOKEN", "")
 app.register_blueprint(checkin_bp)
 app.register_blueprint(users_bp)
 app.register_blueprint(subjects_bp)
+app.register_blueprint(subject_students_bp)
 app.register_blueprint(semesters_bp)
 app.register_blueprint(reports_bp)
 app.register_blueprint(admin_auth_bp)

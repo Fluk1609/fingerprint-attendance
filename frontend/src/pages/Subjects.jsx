@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { adminFetch } from "../services/admin-auth.service";
 
 const API_BASE_URL = (
@@ -34,17 +35,17 @@ function formatDays(days) {
 }
 
 function Subjects() {
+  const navigate = useNavigate();
   const [formData, setFormData] = useState({
     code: "",
     name: "",
-    section_id: "",
+    section_name: "",
     class_days: [],
     start_time: "",
     end_time: "",
     late_after_minutes: "0",
   });
 
-  const [sections, setSections] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [excelFile, setExcelFile] = useState(null);
 
@@ -75,30 +76,16 @@ function Subjects() {
       setLoading(true);
       setError("");
 
-      const [subjectsResponse, sectionsResponse] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/subjects`, {
-          cache: "no-store",
-        }),
-        fetch(`${API_BASE_URL}/api/sections`, {
-          cache: "no-store",
-        }),
-      ]);
+      const subjectsResponse = await fetch(`${API_BASE_URL}/api/subjects`, {
+        cache: "no-store",
+      });
 
       if (!subjectsResponse.ok) {
         throw new Error(`Subjects API HTTP ${subjectsResponse.status}`);
       }
 
-      if (!sectionsResponse.ok) {
-        throw new Error(`Sections API HTTP ${sectionsResponse.status}`);
-      }
-
-      const [subjectsData, sectionsData] = await Promise.all([
-        subjectsResponse.json(),
-        sectionsResponse.json(),
-      ]);
-
+      const subjectsData = await subjectsResponse.json();
       setSubjects(Array.isArray(subjectsData) ? subjectsData : []);
-      setSections(Array.isArray(sectionsData) ? sectionsData : []);
     } catch (err) {
       console.error("Unable to load subjects:", err);
       setError("ไม่สามารถโหลดข้อมูลรายวิชาได้");
@@ -113,7 +100,7 @@ function Subjects() {
     setFormData({
       code: subject.code || "",
       name: subject.name || "",
-      section_id: String(subject.section_id || ""),
+      section_name: String(subject.section_name || ""),
       class_days: subject.class_days || [],
       start_time: String(subject.start_time || "").slice(0, 5),
       end_time: String(subject.end_time || "").slice(0, 5),
@@ -136,7 +123,7 @@ function Subjects() {
     setFormData({
       code: "",
       name: "",
-      section_id: "",
+      section_name: "",
       class_days: [],
       start_time: "",
       end_time: "",
@@ -265,11 +252,6 @@ function Subjects() {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (!sections.length) {
-      showResult("error", "ไม่สามารถบันทึกได้", "กรุณาเพิ่ม Section ก่อนเพิ่มรายวิชา");
-      return;
-    }
-
     if (!formData.class_days.length) {
       showResult("error", "ข้อมูลไม่ครบถ้วน", "กรุณาเลือกวันเรียนอย่างน้อย 1 วัน");
       return;
@@ -316,7 +298,7 @@ function Subjects() {
           body: JSON.stringify({
             code: formData.code.trim(),
             name: formData.name.trim(),
-            section_id: formData.section_id,
+            section_name: formData.section_name.trim(),
             class_days: formData.class_days,
             start_time: formData.start_time,
             end_time: formData.end_time,
@@ -339,7 +321,7 @@ function Subjects() {
       setFormData({
         code: "",
         name: "",
-        section_id: "",
+        section_name: "",
         class_days: [],
         start_time: "",
         end_time: "",
@@ -490,7 +472,7 @@ function Subjects() {
             />
 
             <small className="hint">
-              ไฟล์ต้องมีคอลัมน์ code, name, section_id, class_days,
+              ไฟล์ต้องมีคอลัมน์ code, name, section, class_days,
               start_time, end_time และ late_after_minutes
             </small>
           </div>
@@ -521,12 +503,6 @@ function Subjects() {
       {/* Add Subject */}
       <div className="card">
         <h2>{editingId ? "แก้ไขรายวิชา" : "เพิ่มรายวิชา"}</h2>
-
-        {!loading && sections.length === 0 && (
-          <p className="flash error">
-            ยังไม่มี Section กรุณาเพิ่ม Section ในเมนู Section ก่อน
-          </p>
-        )}
 
         <form className="form-grid" onSubmit={handleSubmit}>
           <div className="field">
@@ -562,26 +538,20 @@ function Subjects() {
           </div>
 
           <div className="field full-width">
-            <label htmlFor="section_id">
+            <label htmlFor="section_name">
               Section <span style={{ color: "red" }}>*</span>
             </label>
 
-            <select
-              id="section_id"
-              name="section_id"
-              value={formData.section_id}
+            <input
+              type="text"
+              id="section_name"
+              name="section_name"
+              value={formData.section_name}
               onChange={handleChange}
+              placeholder="กรอก Section เช่น 1, 2, 3 หรือ 91"
+              maxLength={100}
               required
-              disabled={loading || sections.length === 0}
-            >
-              <option value="">-- เลือก Section --</option>
-
-              {sections.map((section) => (
-                <option key={section.id} value={section.id}>
-                  {section.name}
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div className="field full-width">
@@ -681,7 +651,7 @@ function Subjects() {
           <div className="field submit button-container">
             <button
               type="submit"
-              disabled={saving || loading || sections.length === 0}
+              disabled={saving || loading}
             >
               {saving
                 ? "กำลังบันทึก..."
@@ -777,6 +747,14 @@ function Subjects() {
 
                     <td data-label="จัดการ">
                       <div style={{ display: "flex", gap: "8px" }}>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => navigate(`/subjects/${subject.id}/students`)}
+                          disabled={saving || deletingId === subject.id}
+                        >
+                          เพิ่มนักศึกษา
+                        </button>
                         <button
                           type="button"
                           className="btn-edit"

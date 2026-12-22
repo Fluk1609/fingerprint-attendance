@@ -24,7 +24,7 @@ def _parse_date(value, field_name):
         raise ValueError(f"รูปแบบ{field_name}ไม่ถูกต้อง")
 
 
-def _load_report_rows(start_date, end_date, user_id=None, semester_id=None):
+def _load_report_rows(start_date, end_date, user_id=None, semester_id=None, subject_id=None):
     start_dt = datetime.combine(start_date, datetime.min.time(), tzinfo=THAI_TZ)
     end_exclusive = datetime.combine(end_date + timedelta(days=1), datetime.min.time(), tzinfo=THAI_TZ)
 
@@ -33,7 +33,7 @@ def _load_report_rows(start_date, end_date, user_id=None, semester_id=None):
         .select("""
             id, user_id, subject_id, semester_id, scanned_at, status,
             users (student_id, full_name, department),
-            subjects (code, name)
+            subjects (code, name, section_name)
         """)
         .gte("scanned_at", start_dt.isoformat())
         .lt("scanned_at", end_exclusive.isoformat())
@@ -43,6 +43,8 @@ def _load_report_rows(start_date, end_date, user_id=None, semester_id=None):
         query = query.eq("user_id", int(user_id))
     if semester_id:
         query = query.eq("semester_id", int(semester_id))
+    if subject_id:
+        query = query.eq("subject_id", int(subject_id))
 
     rows = []
     offset = 0
@@ -95,7 +97,8 @@ def get_reports():
 
         user_id = request.args.get("user_id") or None
         semester_id = request.args.get("semester_id") or None
-        rows = _load_report_rows(start_date, end_date, user_id, semester_id)
+        subject_id = request.args.get("subject_id") or None
+        rows = _load_report_rows(start_date, end_date, user_id, semester_id, subject_id)
         summary = _build_summary(rows)
 
         totals = {
@@ -113,6 +116,7 @@ def get_reports():
                 "end_date": end_date.isoformat(),
                 "user_id": int(user_id) if user_id else None,
                 "semester_id": int(semester_id) if semester_id else None,
+                "subject_id": int(subject_id) if subject_id else None,
             },
             "totals": totals,
             "summary": summary,
@@ -125,6 +129,7 @@ def get_reports():
                 "department": (row.get("users") or {}).get("department"),
                 "subject_code": (row.get("subjects") or {}).get("code"),
                 "subject_name": (row.get("subjects") or {}).get("name"),
+                "section_name": (row.get("subjects") or {}).get("section_name"),
             } for row in rows]
         }), 200
     except ValueError as exc:
@@ -173,7 +178,8 @@ def export_reports():
             start_date,
             end_date,
             request.args.get("user_id") or None,
-            request.args.get("semester_id") or None
+            request.args.get("semester_id") or None,
+            request.args.get("subject_id") or None
         )
 
         workbook = Workbook()
@@ -185,6 +191,7 @@ def export_reports():
             "ชื่อ-นามสกุล",
             "หน่วยงาน/สาขา",
             "รายวิชา",
+            "Section",
             "วันที่และเวลา",
             "สถานะ"
         ])
@@ -205,6 +212,7 @@ def export_reports():
                     subject.get("code"),
                     subject.get("name")
                 ])) or "-",
+                subject.get("section_name") or "-",
                 scanned_at or "-",
                 {
                     "on_time": "ตรงเวลา",
@@ -219,7 +227,7 @@ def export_reports():
             # กำหนดรูปแบบวันที่และเวลาใน Excel
             date_cell = sheet.cell(
                 row=sheet.max_row,
-                column=5
+                column=6
             )
 
             if isinstance(date_cell.value, datetime):

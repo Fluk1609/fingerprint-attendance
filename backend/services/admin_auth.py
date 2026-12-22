@@ -61,9 +61,27 @@ def get_current_admin():
 
     session = result.data[0]
 
-    expires_at = datetime.fromisoformat(
-        session["expires_at"].replace("Z", "+00:00")
-    )
+    # Supabase normally returns an ISO string, but some adapters may return
+    # a datetime object. Handle both formats and normalize timezone safely.
+    expires_value = session.get("expires_at")
+    if isinstance(expires_value, datetime):
+        expires_at = expires_value
+    elif isinstance(expires_value, str) and expires_value.strip():
+        expires_at = datetime.fromisoformat(
+            expires_value.strip().replace("Z", "+00:00")
+        )
+    else:
+        current_app.logger.error(
+            "Admin session has invalid expires_at value: %r",
+            expires_value
+        )
+        return None
+
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    else:
+        expires_at = expires_at.astimezone(timezone.utc)
+
     if expires_at <= datetime.now(timezone.utc):
         supabase.table("admin_sessions").delete().eq(
             "id", session["id"]
@@ -107,7 +125,10 @@ def admin_required(func):
             return func(*args, **kwargs)
 
         except Exception:
-            current_app.logger.exception("Admin authentication error")
+            # Keep the detailed exception in the backend log for diagnosis.
+            current_app.logger.exception(
+                "Admin authentication error while validating admin_session"
+            )
             return jsonify({
                 "success": False,
                 "message": "ไม่สามารถตรวจสอบสิทธิ์ Admin ได้"

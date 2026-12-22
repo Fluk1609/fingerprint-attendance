@@ -34,8 +34,10 @@ function Reports() {
   const [endDate, setEndDate] = useState(toDisplayDate(today));
   const [selectedUserId, setSelectedUserId] = useState("");
   const [selectedSemesterId, setSelectedSemesterId] = useState("");
+  const [selectedSubjectId, setSelectedSubjectId] = useState("");
   const [users, setUsers] = useState([]);
   const [semesters, setSemesters] = useState([]);
+  const [subjects, setSubjects] = useState([]);
   const [summary, setSummary] = useState([]);
   const [logs, setLogs] = useState([]);
   const [totals, setTotals] = useState({ total_scans: 0, on_time: 0, late: 0, unmatched: 0, people: 0 });
@@ -50,14 +52,16 @@ function Reports() {
 
   const fetchOptions = useCallback(async () => {
     try {
-      const [ur, sr] = await Promise.all([
+      const [ur, sr, subr] = await Promise.all([
         fetch(`${API_BASE_URL}/api/users`, { cache: "no-store" }),
         fetch(`${API_BASE_URL}/api/semesters`, { cache: "no-store" }),
+        fetch(`${API_BASE_URL}/api/subjects`, { cache: "no-store" }),
       ]);
-      if (!ur.ok || !sr.ok) throw new Error("ไม่สามารถโหลดตัวเลือกตัวกรองได้");
-      const [u, s] = await Promise.all([ur.json(), sr.json()]);
+      if (!ur.ok || !sr.ok || !subr.ok) throw new Error("ไม่สามารถโหลดตัวเลือกตัวกรองได้");
+      const [u, s, sub] = await Promise.all([ur.json(), sr.json(), subr.json()]);
       setUsers(Array.isArray(u) ? u : []);
       setSemesters(Array.isArray(s) ? s : []);
+      setSubjects(Array.isArray(sub) ? sub : []);
       const active = (Array.isArray(s) ? s : []).find(x => x.is_active);
       if (active) setSelectedSemesterId(String(active.id));
     } catch (e) { setError(e.message); }
@@ -71,6 +75,7 @@ function Reports() {
     const q = new URLSearchParams({ start_date: start, end_date: end });
     if (selectedUserId) q.set("user_id", selectedUserId);
     if (selectedSemesterId) q.set("semester_id", selectedSemesterId);
+    if (selectedSubjectId) q.set("subject_id", selectedSubjectId);
     return q;
   };
   const handleSearch = async (event) => {
@@ -106,7 +111,7 @@ function Reports() {
   };
   const statusLabel = status => ({ on_time: "ตรงเวลา", late: "มาสาย", unmatched: "ไม่พบผู้ใช้", no_class: "ไม่มีวิชา" })[status] || status || "-";
   const filteredSummary = useMemo(() => summary.filter(x => `${x.student_id || ""} ${x.full_name || ""} ${x.department || ""}`.toLowerCase().includes(summarySearch.toLowerCase())), [summary, summarySearch]);
-  const filteredLogs = useMemo(() => logs.filter(x => `${x.student_id || ""} ${x.full_name || ""} ${x.department || ""} ${x.subject_code || ""} ${x.subject_name || ""} ${statusLabel(x.status)}`.toLowerCase().includes(logsSearch.toLowerCase())), [logs, logsSearch]);
+  const filteredLogs = useMemo(() => logs.filter(x => `${x.student_id || ""} ${x.full_name || ""} ${x.department || ""} ${x.subject_code || ""} ${x.subject_name || ""} ${x.section_name || ""} ${statusLabel(x.status)}`.toLowerCase().includes(logsSearch.toLowerCase())), [logs, logsSearch]);
   const summaryPages = Math.max(1, Math.ceil(filteredSummary.length / pageSize));
   const logsPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
   const pageSummary = filteredSummary.slice((summaryPage - 1) * pageSize, summaryPage * pageSize);
@@ -124,6 +129,7 @@ function Reports() {
         <div className="field"><label htmlFor="start_date_display">วันที่เริ่มต้น</label><input id="start_date_display" value={startDate} onChange={formatInput(setStartDate)} placeholder="dd/mm/yyyy" inputMode="numeric" maxLength={10} required /></div>
         <div className="field"><label htmlFor="end_date_display">วันที่สิ้นสุด</label><input id="end_date_display" value={endDate} onChange={formatInput(setEndDate)} placeholder="dd/mm/yyyy" inputMode="numeric" maxLength={10} required /></div>
         <div className="field"><label htmlFor="user_id">เฉพาะบุคคล</label><select id="user_id" value={selectedUserId} onChange={e => setSelectedUserId(e.target.value)}><option value="">ทุกคน</option>{users.map(x => <option key={x.id} value={x.id}>{x.full_name} ({x.student_id})</option>)}</select></div>
+        <div className="field"><label htmlFor="subject_id">รายวิชา / Section</label><select id="subject_id" value={selectedSubjectId} onChange={e => setSelectedSubjectId(e.target.value)}><option value="">ทุกรายวิชาและ Section</option>{subjects.map(x => <option key={x.id} value={x.id}>{x.code} - {x.name} | Section {x.section_name || "-"}</option>)}</select></div>
         <div className="field submit button-container"><button type="submit" disabled={loading}>{loading ? "กำลังค้นหา..." : "ค้นหา"}</button><button type="button" className="btn-export" onClick={handleExport} disabled={exporting}>{exporting ? "กำลัง Export..." : "ดาวน์โหลด Excel (.xlsx)"}</button><button type="button" className="btn-secondary" onClick={printReport}>พิมพ์ / บันทึก PDF</button></div>
       </form>
       {error && <p className="flash error" role="alert">{error}</p>}
@@ -156,8 +162,8 @@ function Reports() {
       <tbody>{loading ? <tr><td colSpan="7" className="empty">กำลังโหลดข้อมูล...</td></tr> : pageSummary.length ? pageSummary.map(x => <tr key={x.user_id ?? x.student_id}><td data-label="รหัส">{x.student_id}</td><td data-label="ชื่อ-นามสกุล">{x.full_name}</td><td data-label="หน่วยงาน/สาขา">{x.department || "-"}</td><td data-label="จำนวนครั้ง">{x.count}</td><td data-label="ตรงเวลา">{x.on_time_count}</td><td data-label="มาสาย">{x.late_count}</td><td data-label="สแกนล่าสุด">{formatDateTime(x.last)}</td></tr>) : <tr><td colSpan="7" className="empty">ไม่มีข้อมูลในเงื่อนไขที่เลือก</td></tr>}</tbody>
     </table></div><div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 12 }}><span className="hint">หน้า {summaryPage} / {summaryPages}</span><div style={{ display: "flex", gap: 8 }}><button type="button" className="btn-secondary" disabled={summaryPage <= 1} onClick={() => setSummaryPage(p => p - 1)}>ก่อนหน้า</button><button type="button" className="btn-secondary" disabled={summaryPage >= summaryPages} onClick={() => setSummaryPage(p => p + 1)}>ถัดไป</button></div></div></div>
     <div className="card"><h2>ประวัติรายการ ({filteredLogs.length})</h2><div className="field no-print" style={{ maxWidth: 420, marginBottom: 12 }}><label>ค้นหาประวัติ</label><input value={logsSearch} onChange={e => { setLogsSearch(e.target.value); setLogsPage(1) }} placeholder="รหัส ชื่อ รายวิชา หรือสถานะ" /></div><div className="table-container"><table className="data-table">
-      <thead><tr><th>วันที่และเวลา</th><th>รหัส</th><th>ชื่อ-นามสกุล</th><th>หน่วยงาน/สาขา</th><th>รายวิชา</th><th>สถานะ</th></tr></thead>
-      <tbody>{pageLogs.length ? pageLogs.map(x => <tr key={x.id}><td data-label="วันที่และเวลา">{formatDateTime(x.scanned_at)}</td><td data-label="รหัส">{x.student_id || "-"}</td><td data-label="ชื่อ-นามสกุล">{x.full_name || "-"}</td><td data-label="หน่วยงาน/สาขา">{x.department || "-"}</td><td data-label="รายวิชา">{x.subject_code || x.subject_name || "-"}</td><td data-label="สถานะ">{statusLabel(x.status)}</td></tr>) : <tr><td colSpan="6" className="empty">ไม่มีประวัติรายการ</td></tr>}</tbody>
+      <thead><tr><th>วันที่และเวลา</th><th>รหัส</th><th>ชื่อ-นามสกุล</th><th>หน่วยงาน/สาขา</th><th>รายวิชา</th><th>Section</th><th>สถานะ</th></tr></thead>
+      <tbody>{pageLogs.length ? pageLogs.map(x => <tr key={x.id}><td data-label="วันที่และเวลา">{formatDateTime(x.scanned_at)}</td><td data-label="รหัส">{x.student_id || "-"}</td><td data-label="ชื่อ-นามสกุล">{x.full_name || "-"}</td><td data-label="หน่วยงาน/สาขา">{x.department || "-"}</td><td data-label="รายวิชา">{x.subject_code || x.subject_name || "-"}</td><td data-label="Section">{x.section_name || "-"}</td><td data-label="สถานะ">{statusLabel(x.status)}</td></tr>) : <tr><td colSpan="7" className="empty">ไม่มีประวัติรายการ</td></tr>}</tbody>
     </table></div><div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 12 }}><span className="hint">หน้า {logsPage} / {logsPages}</span><div style={{ display: "flex", gap: 8 }}><button type="button" className="btn-secondary" disabled={logsPage <= 1} onClick={() => setLogsPage(p => p - 1)}>ก่อนหน้า</button><button type="button" className="btn-secondary" disabled={logsPage >= logsPages} onClick={() => setLogsPage(p => p + 1)}>ถัดไป</button></div></div></div>
     <style>{`@media print {.no-print{display:none!important} .card{break-inside:avoid;box-shadow:none!important;border:1px solid #ddd!important} body{background:#fff!important} .table-container{overflow:visible!important} table{font-size:10px!important}}`}</style>
   </>;

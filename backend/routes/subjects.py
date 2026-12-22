@@ -1,6 +1,6 @@
 from services.admin_auth import admin_required
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, current_app
 from config.database import supabase
 from openpyxl import load_workbook
 from datetime import datetime, time as datetime_time
@@ -8,6 +8,11 @@ from io import BytesIO
 import ast
 
 subjects_bp = Blueprint("subjects", __name__)
+
+
+def normalize_subject_key(value):
+    """Normalize code/section values for duplicate comparisons."""
+    return str(value or "").strip().casefold()
 
 
 # =========================================================
@@ -24,6 +29,7 @@ def get_subjects():
                 code,
                 name,
                 section_id,
+                section_name,
                 start_time,
                 end_time,
                 late_after_minutes,
@@ -34,30 +40,15 @@ def get_subjects():
             .execute()
         )
 
-        sections_response = (
-            supabase.table("sections")
-            .select("id, name")
-            .execute()
-        )
+        subjects = response.data or []
 
-        section_map = {
-            str(section["id"]): section["name"]
-            for section in (sections_response.data or [])
-        }
-
-        subjects = []
-
-        for subject in response.data or []:
-            subject["section_name"] = section_map.get(
-                str(subject.get("section_id")),
-                "-"
-            )
-            subjects.append(subject)
+        for subject in subjects:
+            subject["section_name"] = subject.get("section_name") or "-"
 
         return jsonify(subjects), 200
 
     except Exception:
-        subjects_bp.logger.exception(
+        current_app.logger.exception(
             "Unable to retrieve subjects"
         )
 
@@ -78,7 +69,7 @@ def create_subject():
 
     code = str(payload.get("code") or "").strip()
     name = str(payload.get("name") or "").strip()
-    section_id_raw = payload.get("section_id")
+    section_name = str(payload.get("section_name") or "").strip()
     class_days = payload.get("class_days")
     start_time = str(payload.get("start_time") or "").strip()
     end_time = str(payload.get("end_time") or "").strip()
@@ -90,14 +81,13 @@ def create_subject():
             "message": "กรุณากรอกรหัสวิชาและชื่อวิชา"
         }), 400
 
-    if section_id_raw in (None, ""):
+    if not section_name:
         return jsonify({
             "success": False,
-            "message": "กรุณาเลือก Section"
+            "message": "กรุณาระบุ Section"
         }), 400
 
     try:
-        section_id = int(section_id_raw)
         late_after_minutes = int(late_after_minutes)
 
         if late_after_minutes < 0:
@@ -106,7 +96,7 @@ def create_subject():
     except (ValueError, TypeError):
         return jsonify({
             "success": False,
-            "message": "Section หรือจำนวนนาทีผ่อนผันไม่ถูกต้อง"
+            "message": "จำนวนนาทีผ่อนผันไม่ถูกต้อง"
         }), 400
 
     if not isinstance(class_days, list) or not class_days:
@@ -138,36 +128,26 @@ def create_subject():
 
         existing = (
             supabase.table("subjects")
-            .select("id")
-            .eq("code", code)
-            .limit(1)
+            .select("id, code, section_name")
             .execute()
         )
 
-        if existing.data:
+        duplicate_pair = any(
+            normalize_subject_key(item.get("code")) == normalize_subject_key(code)
+            and normalize_subject_key(item.get("section_name")) == normalize_subject_key(section_name)
+            for item in (existing.data or [])
+        )
+
+        if duplicate_pair:
             return jsonify({
                 "success": False,
-                "message": "รหัสวิชานี้มีอยู่ในระบบแล้ว"
+                "message": "รหัสวิชาและ Section นี้มีอยู่ในระบบแล้ว"
             }), 409
-
-        section = (
-            supabase.table("sections")
-            .select("id")
-            .eq("id", section_id)
-            .limit(1)
-            .execute()
-        )
-
-        if not section.data:
-            return jsonify({
-                "success": False,
-                "message": "ไม่พบ Section ที่เลือก"
-            }), 404
 
         subject_data = {
             "code": code,
             "name": name,
-            "section_id": section_id,
+            "section_name": section_name,
             "class_days": class_days,
             "start_time": start_time,
             "end_time": end_time,
@@ -196,7 +176,7 @@ def create_subject():
         }), 400
 
     except Exception:
-        subjects_bp.logger.exception(
+        current_app.logger.exception(
             "Unable to create subject"
         )
 
@@ -219,7 +199,7 @@ def update_subject(subject_id):
 
     code = str(payload.get("code") or "").strip()
     name = str(payload.get("name") or "").strip()
-    section_id_raw = payload.get("section_id")
+    section_name = str(payload.get("section_name") or "").strip()
     class_days = payload.get("class_days")
     start_time = str(payload.get("start_time") or "").strip()
     end_time = str(payload.get("end_time") or "").strip()
@@ -231,14 +211,13 @@ def update_subject(subject_id):
             "message": "กรุณากรอกรหัสวิชาและชื่อวิชา"
         }), 400
 
-    if section_id_raw in (None, ""):
+    if not section_name:
         return jsonify({
             "success": False,
-            "message": "กรุณาเลือก Section"
+            "message": "กรุณาระบุ Section"
         }), 400
 
     try:
-        section_id = int(section_id_raw)
         late_after_minutes = int(late_after_minutes)
 
         if late_after_minutes < 0:
@@ -247,7 +226,7 @@ def update_subject(subject_id):
     except (ValueError, TypeError):
         return jsonify({
             "success": False,
-            "message": "Section หรือจำนวนนาทีผ่อนผันไม่ถูกต้อง"
+            "message": "จำนวนนาทีผ่อนผันไม่ถูกต้อง"
         }), 400
 
     valid_days = {
@@ -290,41 +269,31 @@ def update_subject(subject_id):
                 "message": "ไม่พบรายวิชาที่ต้องการแก้ไข"
             }), 404
 
-        # ตรวจสอบรหัสวิชาซ้ำ โดยไม่รวมรายวิชาปัจจุบัน
-        duplicate = (
+        # ตรวจสอบ Code + Section ซ้ำ โดยไม่รวมรายวิชาปัจจุบัน
+        existing_pairs = (
             supabase.table("subjects")
-            .select("id")
-            .eq("code", code)
+            .select("id, code, section_name")
             .neq("id", subject_id)
-            .limit(1)
             .execute()
         )
 
-        if duplicate.data:
+        duplicate_pair = any(
+            normalize_subject_key(item.get("code")) == normalize_subject_key(code)
+            and normalize_subject_key(item.get("section_name")) == normalize_subject_key(section_name)
+            for item in (existing_pairs.data or [])
+        )
+
+        if duplicate_pair:
             return jsonify({
                 "success": False,
-                "message": "รหัสวิชานี้มีอยู่ในระบบแล้ว"
+                "message": "รหัสวิชาและ Section นี้มีอยู่ในระบบแล้ว"
             }), 409
 
         # ตรวจสอบ Section
-        section = (
-            supabase.table("sections")
-            .select("id")
-            .eq("id", section_id)
-            .limit(1)
-            .execute()
-        )
-
-        if not section.data:
-            return jsonify({
-                "success": False,
-                "message": "ไม่พบ Section ที่เลือก"
-            }), 404
-
         subject_data = {
             "code": code,
             "name": name,
-            "section_id": section_id,
+            "section_name": section_name,
             "class_days": class_days,
             "start_time": start_time,
             "end_time": end_time,
@@ -421,7 +390,7 @@ def delete_subject(subject_id):
         }), 200
 
     except Exception:
-        subjects_bp.logger.exception(
+        current_app.logger.exception(
             "Unable to delete subject"
         )
 
@@ -610,35 +579,24 @@ def import_subjects_excel():
                 "ไม่พบคอลัมน์: " + ", ".join(missing)
             )
 
-        # โหลด Section ทั้ง ID และชื่อ
-        section_response = (
-            supabase.table("sections")
-            .select("id, name")
-            .execute()
-        )
-
-        section_map = {
-            str(section["name"]).strip().casefold(): section["id"]
-            for section in (section_response.data or [])
-            if section.get("name")
-        }
-
-        # โหลดรหัสวิชาที่มีอยู่แล้ว
+        # โหลดคู่ Code + Section ที่มีอยู่แล้ว
         existing_response = (
             supabase.table("subjects")
-            .select("code")
+            .select("code, section_name")
             .execute()
         )
 
-        existing_codes = {
-            str(subject["code"]).strip().casefold()
+        existing_pairs = {
+            (
+                normalize_subject_key(subject.get("code")),
+                normalize_subject_key(subject.get("section_name"))
+            )
             for subject in (existing_response.data or [])
-            if subject.get("code")
         }
 
         payloads = []
         errors = []
-        seen_codes = set()
+        seen_pairs = set()
 
         # อ่านข้อมูล Excel
         for row_number, values in enumerate(
@@ -667,36 +625,28 @@ def import_subjects_excel():
                         "ต้องระบุ code และ name"
                     )
 
-                # ตรวจสอบรหัสวิชาซ้ำ
-                normalized_code = code.casefold()
-
-                if normalized_code in existing_codes:
-                    raise ValueError(
-                        f"รหัสวิชา {code} มีอยู่ในระบบแล้ว"
-                    )
-
-                if normalized_code in seen_codes:
-                    raise ValueError(
-                        f"รหัสวิชา {code} ซ้ำในไฟล์"
-                    )
-
-                # แปลงชื่อ Section เป็น section_id
+                # Section เป็นข้อความอิสระ ไม่อ้างอิงตาราง sections
                 section_name = str(
                     row.get("section") or ""
                 ).strip()
 
                 if not section_name:
-                    raise ValueError(
-                        "กรุณาระบุ Section"
-                    )
+                    raise ValueError("กรุณาระบุ Section")
 
-                section_id = section_map.get(
-                    section_name.casefold()
+                # ตรวจสอบคู่ Code + Section ซ้ำ
+                subject_key = (
+                    normalize_subject_key(code),
+                    normalize_subject_key(section_name)
                 )
 
-                if section_id is None:
+                if subject_key in existing_pairs:
                     raise ValueError(
-                        f"ไม่พบ Section: {section_name}"
+                        f"รหัสวิชา {code} Section {section_name} มีอยู่ในระบบแล้ว"
+                    )
+
+                if subject_key in seen_pairs:
+                    raise ValueError(
+                        f"รหัสวิชา {code} Section {section_name} ซ้ำในไฟล์"
                     )
 
                 # ตรวจสอบวันเรียน
@@ -758,14 +708,14 @@ def import_subjects_excel():
                 payloads.append({
                     "code": code,
                     "name": name,
-                    "section_id": section_id,
+                    "section_name": section_name,
                     "class_days": class_days,
                     "start_time": start_time,
                     "end_time": end_time,
                     "late_after_minutes": late_minutes
                 })
 
-                seen_codes.add(normalized_code)
+                seen_pairs.add(subject_key)
 
             except (ValueError, TypeError, OverflowError) as exc:
                 errors.append({
@@ -818,7 +768,7 @@ def import_subjects_excel():
         }), 400
 
     except Exception:
-        subjects_bp.logger.exception(
+        current_app.logger.exception(
             "Unable to import subjects"
         )
 

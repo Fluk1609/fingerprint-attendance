@@ -34,7 +34,7 @@ def get_users():
                     department,
                     fingerprint_id,
                     fingerprint_id_backup,
-                    section_id,
+                    group_id,
                     created_at
                 """)
                 .order("student_id", desc=False)
@@ -50,23 +50,21 @@ def get_users():
 
             offset += page_size
 
-        sections_response = (
-            supabase.table("sections")
+        groups_response = (
+            supabase.table("groups")
             .select("id, name")
             .order("name")
             .execute()
         )
 
-        sections = sections_response.data or []
-
-        section_map = {
-            str(section["id"]): section["name"]
-            for section in sections
+        group_map = {
+            str(group["id"]): group["name"]
+            for group in (groups_response.data or [])
         }
 
         for user in all_users:
-            user["section_name"] = section_map.get(
-                str(user.get("section_id")),
+            user["group_name"] = group_map.get(
+                str(user.get("group_id")),
                 "-"
             )
 
@@ -77,6 +75,24 @@ def get_users():
         return jsonify({
             "success": False,
             "message": "Unable to retrieve users"
+        }), 500
+
+
+@users_bp.route("/api/groups", methods=["GET"])
+def get_groups():
+    try:
+        response = (
+            supabase.table("groups")
+            .select("id, name")
+            .order("name")
+            .execute()
+        )
+        return jsonify(response.data or []), 200
+    except Exception:
+        current_app.logger.exception("Unable to retrieve groups")
+        return jsonify({
+            "success": False,
+            "message": "Unable to retrieve groups"
         }), 500
 
 
@@ -118,7 +134,7 @@ def create_user():
         if fingerprint_id_raw not in (None, "")
         else None
     )
-    section_id_raw = payload.get("section_id")
+    group_id_raw = payload.get("group_id")
 
     # ข้อมูลพื้นฐานต้องครบ ส่วน fingerprint_id ยังเว้นว่างได้
     if not student_id or not full_name:
@@ -175,30 +191,30 @@ def create_user():
                         "message": "รหัสลายนิ้วมือนี้มีผู้ใช้งานแล้ว"
                     }), 409
 
-        # Validate Section
-        section_id = None
+        # Validate Group (กลุ่มเรียนของผู้ใช้งาน)
+        group_id = None
 
-        if section_id_raw not in (None, ""):
+        if group_id_raw not in (None, ""):
             try:
-                section_id = int(section_id_raw)
+                group_id = int(group_id_raw)
             except (ValueError, TypeError):
                 return jsonify({
                     "success": False,
-                    "message": "Section ไม่ถูกต้อง"
+                    "message": "กลุ่มเรียนไม่ถูกต้อง"
                 }), 400
 
-            section_response = (
-                supabase.table("sections")
+            group_response = (
+                supabase.table("groups")
                 .select("id")
-                .eq("id", section_id)
+                .eq("id", group_id)
                 .limit(1)
                 .execute()
             )
 
-            if not section_response.data:
+            if not group_response.data:
                 return jsonify({
                     "success": False,
-                    "message": "ไม่พบ Section ที่เลือก"
+                    "message": "ไม่พบกลุ่มเรียนที่เลือก"
                 }), 404
 
         # Thailand timestamp
@@ -219,8 +235,8 @@ def create_user():
             "created_at": created_at
         }
 
-        if section_id is not None:
-            user_data["section_id"] = section_id
+        if group_id is not None:
+            user_data["group_id"] = group_id
 
         # Insert user
         response = (
@@ -246,7 +262,7 @@ def create_user():
                 "department": user.get("department"),
                 "fingerprint_id": user.get("fingerprint_id"),
                 "fingerprint_id_backup": user.get("fingerprint_id_backup"),
-                "section_id": user.get("section_id"),
+                "group_id": user.get("group_id"),
                 "created_at": user.get("created_at")
             }
         }), 201
@@ -471,9 +487,11 @@ def import_users_excel():
             "สาขา": "department",
             "department": "department",
 
-            "กลุ่มเรียน": "section",
-            "section": "section",
-            "section_id": "section_id",
+            "กลุ่มเรียน": "group",
+            "group": "group",
+            "group_id": "group_id",
+            "section": "group",
+            "section_id": "group_id",
 
             "email": "email"
         }
@@ -506,21 +524,21 @@ def import_users_excel():
                     "ต้องมีคอลัมน์ คำนำหน้า ชื่อ และนามสกุล"
                 )
 
-        section_response = (
-            supabase.table("sections")
+        group_response = (
+            supabase.table("groups")
             .select("id, name")
             .execute()
         )
 
-        section_map = {
+        group_map = {
             str(item["name"]).strip().casefold(): int(item["id"])
-            for item in (section_response.data or [])
+            for item in (group_response.data or [])
             if item.get("name") and item.get("id") is not None
         }
 
-        valid_section_ids = {
+        valid_group_ids = {
             str(item["id"])
-            for item in (section_response.data or [])
+            for item in (group_response.data or [])
         }
 
         result = {
@@ -612,40 +630,34 @@ def import_users_excel():
                 ):
                     raise ValueError("รูปแบบ Email ไม่ถูกต้อง")
 
-                # Resolve Section
-                section_id = None
+                # Resolve Group (กลุ่มเรียนของผู้ใช้งาน)
+                group_id = None
 
-                raw_section_id = row.get("section_id")
-                raw_section_name = str(
-                    row.get("section") or ""
-                ).strip()
+                raw_group_id = row.get("group_id")
+                raw_group_name = str(row.get("group") or "").strip()
 
-                if raw_section_id not in (None, ""):
-                    section_text = str(
-                        raw_section_id
-                    ).strip()
+                if raw_group_id not in (None, ""):
+                    group_text = str(raw_group_id).strip()
 
-                    if section_text.endswith(".0"):
-                        section_text = section_text[:-2]
+                    if group_text.endswith(".0"):
+                        group_text = group_text[:-2]
 
-                    if section_text not in valid_section_ids:
+                    if group_text not in valid_group_ids:
                         raise ValueError(
-                            f"ไม่พบ Section ID: {section_text}"
+                            f"ไม่พบ Group ID: {group_text}"
                         )
 
-                    section_id = int(section_text)
+                    group_id = int(group_text)
 
-                elif raw_section_name:
-                    normalized_name = raw_section_name.casefold()
-
-                    matched_id = section_map.get(normalized_name)
+                elif raw_group_name:
+                    matched_id = group_map.get(raw_group_name.casefold())
 
                     if matched_id is None:
                         raise ValueError(
-                            f"ไม่พบ Section: {raw_section_name}"
+                            f"ไม่พบกลุ่มเรียน: {raw_group_name}"
                         )
 
-                    section_id = matched_id
+                    group_id = matched_id
 
                 # Prepare user data
                 user_data = {
@@ -659,8 +671,8 @@ def import_users_excel():
                     "email": email
                 }
 
-                if section_id is not None:
-                    user_data["section_id"] = section_id
+                if group_id is not None:
+                    user_data["group_id"] = group_id
 
                 # Check existing student
                 existing = (
