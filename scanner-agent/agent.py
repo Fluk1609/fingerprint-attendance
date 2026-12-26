@@ -3,21 +3,33 @@ import os
 import sys
 import time
 import threading
-
+from pathlib import Path
 from dotenv import load_dotenv
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 import requests
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from pyzkfp import ZKFP2
+# ==============================
+# Application Configuration
+# ==============================
 
-# Config is kept outside the executable so secrets can be rotated without rebuilding.
 if getattr(sys, "frozen", False):
-    AGENT_DIR = os.path.dirname(sys.executable)
+    BASE_DIR = Path(sys.executable).resolve().parent
 else:
-    AGENT_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(AGENT_DIR, "config", ".env")
-load_dotenv(CONFIG_PATH)
+    BASE_DIR = Path(__file__).resolve().parent
+
+CONFIG_PATH = BASE_DIR / "config" / ".env"
+
+env_loaded = load_dotenv(
+    dotenv_path=CONFIG_PATH,
+    override=True
+)
+
+print(f"[CONFIG] BASE_DIR: {BASE_DIR}", flush=True)
+print(f"[CONFIG] CONFIG_PATH: {CONFIG_PATH}", flush=True)
+print(f"[CONFIG] ENV EXISTS: {CONFIG_PATH.is_file()}", flush=True)
+print(f"[CONFIG] ENV LOADED: {env_loaded}", flush=True)
 
 
 app = Flask(__name__)
@@ -31,9 +43,9 @@ FRONTEND_ORIGINS = [
     "https://fingerprint-attendance-seven.vercel.app",
 ]
 
-CLOUD_API_URL = os.getenv("CLOUD_API_URL", "").rstrip("/")
-SCANNER_AGENT_TOKEN = os.getenv("SCANNER_AGENT_TOKEN", "")
-FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "")
+CLOUD_API_URL = os.getenv("CLOUD_API_URL", "").strip().rstrip("/")
+SCANNER_AGENT_TOKEN = os.getenv("SCANNER_AGENT_TOKEN", "").strip()
+FLASK_SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "").strip()
 ENROLLMENT_TOKEN_MAX_AGE = 300
 
 # Student verification template cache.
@@ -846,6 +858,16 @@ def scanner_verify_student():
             "user": verify_data.get("user"),
             "subjects": verify_data.get("subjects", []),
             "subject_count": verify_data.get("subject_count", 0),
+
+            "attendance_summary": verify_data.get("attendance_summary", {
+                "total": {
+                    "on_time": 0,
+                    "late": 0,
+                    "absent": 0
+                },
+                "subjects": []
+            }),
+
             "templates_from_cache": templates_from_cache,
             "message": verify_data.get(
                 "message", "ตรวจสอบข้อมูลนักศึกษาสำเร็จ"

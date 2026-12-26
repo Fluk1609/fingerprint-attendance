@@ -1,48 +1,69 @@
-
 @echo off
 setlocal
-
 cd /d "%~dp0"
 
-set PYTHON=venv-build\Scripts\python.exe
+set "PY_CMD=py -3.11"
 
 echo =====================================
 echo   Fingerprint Scanner Agent Builder
 echo =====================================
 
-if not exist "%PYTHON%" (
-    echo ERROR: Build environment not found.
-    goto error
-)
+echo.
+echo [1/5] Checking Python 3.11...
+%PY_CMD% --version
+if errorlevel 1 goto error
 
 if not exist "config\.env" (
     echo ERROR: config\.env not found.
     goto error
 )
 
-echo.
-echo [1/4] Checking dependencies...
+if not exist "agent.py" (
+    echo ERROR: agent.py not found.
+    goto error
+)
 
-%PYTHON% -c "from pyzkfp import ZKFP2; import clr; import flask; print('Dependencies OK')"
+if not exist "fingerprint.ico" (
+    echo ERROR: fingerprint.ico not found.
+    goto error
+)
+
+echo.
+echo [2/5] Checking dependencies...
+%PY_CMD% -c "from pyzkfp import ZKFP2; import clr, flask, flask_cors, requests; print('Dependencies OK')"
+if errorlevel 1 (
+    echo.
+    echo Install missing dependencies with:
+    echo py -3.11 -m pip install pyzkfp Flask Flask-Cors requests pythonnet clr_loader pyinstaller
+    goto error
+)
+
+%PY_CMD% -m PyInstaller --version
 if errorlevel 1 goto error
 
 echo.
-echo [2/4] Cleaning previous build...
-
+echo [3/5] Cleaning previous build...
 if exist build rmdir /s /q build
 if exist dist\ScannerAgent rmdir /s /q dist\ScannerAgent
 
-echo.
-echo [3/4] Building ScannerAgent.exe...
+if exist dist\ScannerAgent (
+    echo ERROR: Cannot remove dist\ScannerAgent. Close ScannerAgent.exe and try again.
+    goto error
+)
 
-%PYTHON% -m PyInstaller --clean --noconfirm ScannerAgent.spec
+echo.
+echo [4/5] Building ScannerAgent.exe...
+%PY_CMD% -m PyInstaller --clean --noconfirm ScannerAgent.spec
 if errorlevel 1 goto error
 
+if not exist "dist\ScannerAgent\ScannerAgent.exe" (
+    echo ERROR: ScannerAgent.exe was not created.
+    goto error
+)
+
 echo.
-echo [4/4] Copying configuration...
-
+echo [5/5] Copying configuration...
 if not exist "dist\ScannerAgent\config" mkdir "dist\ScannerAgent\config"
-
 copy /Y "config\.env" "dist\ScannerAgent\config\.env"
 if errorlevel 1 goto error
 
@@ -50,7 +71,6 @@ echo.
 echo =====================================
 echo   BUILD SUCCESSFUL
 echo =====================================
-echo.
 echo Output: dist\ScannerAgent\ScannerAgent.exe
 echo.
 pause

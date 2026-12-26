@@ -11,6 +11,14 @@ function StudentVerification() {
   const [student, setStudent] = useState(null);
   const [subjects, setSubjects] = useState([]);
   const [error, setError] = useState("");
+  const [attendanceSummary, setAttendanceSummary] = useState({
+    total: {
+      on_time: 0,
+      late: 0,
+      absent: 0,
+    },
+    subjects: [],
+  });
 
   const refreshScanner = async () => {
     setScanner((current) => ({ ...current, checking: true }));
@@ -34,12 +42,32 @@ function StudentVerification() {
     setError("");
     setStudent(null);
     setSubjects([]);
+    setAttendanceSummary({
+      total: {
+        on_time: 0,
+        late: 0,
+        absent: 0,
+      },
+      subjects: [],
+    });
     setMessage("กำลังรอสแกนลายนิ้วมือ... กรุณาวางนิ้วบนเครื่องสแกน");
     try {
       const result = await verifyStudentFingerprint();
       if (!result?.success || !result.user) throw new Error(result?.message || "ไม่สามารถตรวจสอบข้อมูลนักศึกษาได้");
       setStudent(result.user);
       setSubjects(Array.isArray(result.subjects) ? result.subjects : []);
+
+      setAttendanceSummary(
+        result.attendance_summary || {
+          total: {
+            on_time: 0,
+            late: 0,
+            absent: 0,
+          },
+          subjects: [],
+        }
+      );
+
       setMessage(result.message || "ตรวจสอบข้อมูลสำเร็จ");
     } catch (err) {
       setError(err.message || "เกิดข้อผิดพลาดระหว่างตรวจสอบข้อมูล");
@@ -92,8 +120,6 @@ function StudentVerification() {
             {[
               ["รหัสนักศึกษา", student.student_id],
               ["ชื่อ-นามสกุล", student.full_name],
-              ["อีเมล", student.email],
-              ["เบอร์โทรศัพท์", student.phone],
               ["สาขา / หน่วยงาน", student.department],
               ["Group", student.group_name],
               ["User ID", student.id],
@@ -106,6 +132,106 @@ function StudentVerification() {
               </div>
             ))}
           </div>
+        </section>
+
+        <section className="card" style={{ padding: "1.25rem", marginBottom: "1rem" }}>
+          <div className="page-header">
+            <h2 style={{ margin: 0 }}>สรุปการเข้าเรียน</h2>
+            <span className="badge">
+              {attendanceSummary.subjects?.length || 0} วิชา
+            </span>
+          </div>
+
+          {/* ภาพรวมทุกวิชา */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+              gap: "1rem",
+              marginTop: "1rem",
+            }}
+          >
+            {[
+              {
+                label: "เข้าเรียนตรงเวลา",
+                value: attendanceSummary.total?.on_time,
+                color: "#15803d",
+                background: "#dcfce7",
+              },
+              {
+                label: "เข้าเรียนสาย",
+                value: attendanceSummary.total?.late,
+                color: "#b45309",
+                background: "#fef3c7",
+              },
+              {
+                label: "ขาดเรียน",
+                value: attendanceSummary.total?.absent,
+                color: "#dc2626",
+                background: "#fee2e2",
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                style={{
+                  padding: "1.25rem",
+                  borderRadius: "12px",
+                  background: item.background,
+                  textAlign: "center",
+                }}
+              >
+                <div style={{ color: item.color, fontSize: "2rem", fontWeight: 700 }}>
+                  {item.value ?? 0}
+                </div>
+                <div style={{ color: item.color, fontWeight: 600 }}>
+                  {item.label}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* แยกตามรายวิชา */}
+          <h3 style={{ marginTop: "1.5rem", marginBottom: "1rem" }}>
+            รายละเอียดการเข้าเรียนรายวิชา
+          </h3>
+
+          {!attendanceSummary.subjects?.length ? (
+            <p className="empty">ยังไม่มีข้อมูลสรุปการเข้าเรียน</p>
+          ) : (
+            <div className="table-container">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>รหัสวิชา</th>
+                    <th>ชื่อวิชา</th>
+                    <th>Section</th>
+                    <th style={{ color: "#15803d" }}>ตรงเวลา</th>
+                    <th style={{ color: "#b45309" }}>สาย</th>
+                    <th style={{ color: "#dc2626" }}>ขาด</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {attendanceSummary.subjects.map((item) => (
+                    <tr key={item.subject_id}>
+                      <td>{item.code ?? "-"}</td>
+                      <td>{item.name ?? "-"}</td>
+                      <td>{item.section_name ?? "-"}</td>
+                      <td style={{ color: "#15803d", fontWeight: 600 }}>
+                        {item.on_time ?? 0}
+                      </td>
+                      <td style={{ color: "#b45309", fontWeight: 600 }}>
+                        {item.late ?? 0}
+                      </td>
+                      <td style={{ color: "#dc2626", fontWeight: 600 }}>
+                        {item.absent ?? 0}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
 
         <section className="card" style={{ padding: "1.25rem" }}>

@@ -713,6 +713,220 @@ def get_attendance_statistics():
             }
     return statistics
 
+def get_student_attendance_summary(user_id, enrollments, subjects_by_id):
+    now = datetime.now(THAI_TZ)
+    today = now.date()
+
+    semester_range = get_semester_date_range()
+
+    empty_summary = {
+        "total": {
+            "on_time": 0,
+            "late": 0,
+            "absent": 0
+        },
+        "subjects": []
+    }
+
+    if not semester_range:
+        return empty_summary
+
+    semester_start, semester_end = semester_range
+    statistics_end = min(today, semester_end)
+
+    if today < semester_start:
+        return empty_summary
+
+    subject_ids = list({
+        row.get("subject_id")
+        for row in enrollments
+        if row.get("subject_id") is not None
+    })
+
+    if not subject_ids:
+        return empty_summary
+
+    # ดึง Scan Logs เฉพาะนักศึกษาคนนี้และเฉพาะรายวิชาที่ลงทะเบียน
+    start_datetime = datetime.combine(
+        semester_start,
+        datetime.min.time(),
+        tzinfo=THAI_TZ
+    )
+
+    end_datetime = datetime.combine(
+        statistics_end,
+        datetime.max.time(),
+        tzinfo=THAI_TZ
+    )
+
+    scan_logs = []
+    offset = 0
+    page_size = 1000
+
+    while True:
+        response = execute_with_retry(
+            supabase.table("scan_logs")
+            .select("subject_id, scanned_at, status")
+            .eq("user_id", user_id)
+            .in_("subject_id", subject_ids)
+            .gte("scanned_at", start_datetime.isoformat())
+            .lte("scanned_at", end_datetime.isoformat())
+            .order("scanned_at", desc=False)
+            .range(offset, offset + page_size - 1)
+        )
+
+        batch = response.data or []
+        scan_logs.extend(batch)
+
+        if len(batch) < page_size:
+            break
+
+        offset += page_size
+
+    # เก็บวันที่เข้าเรียนแยกตามวิชาและสถานะ
+    attendance_by_subject = {}
+
+    for log in scan_logs:
+        status = log.get("status")
+
+        if status not in ("on_time", "late"):
+            continue
+
+        scanned_at = log.get("scanned_at")
+
+        if not scanned_at:
+            continue
+
+        try:
+            scanned_datetime = datetime.fromisoformat(
+                str(scanned_at).replace("Z", "+00:00")
+            )
+
+            if scanned_datetime.tzinfo is None:
+                scanned_datetime = scanned_datetime.replace(
+                    tzinfo=THAI_TZ
+                )
+
+            scanned_date = scanned_datetime.astimezone(
+                THAI_TZ
+            ).date()
+
+        except (ValueError, TypeError):
+            continue
+
+        subject_id = str(log.get("subject_id"))
+
+        if subject_id not in attendance_by_subject:
+            attendance_by_subject[subject_id] = {
+                "on_time": set(),
+                "late": set()
+            }
+
+        attendance_by_subject[subject_id][status].add(
+            scanned_date
+        )
+
+    summary = {
+        "total": {
+            "on_time": 0,
+            "late": 0,
+            "absent": 0
+        },
+        "subjects": []
+    }
+
+    for enrollment in enrollments:
+        subject_id = enrollment.get("subject_id")
+        subject = subjects_by_id.get(str(subject_id))
+
+        if not subject:
+            continue
+
+        # ตรวจสอบ Section ให้ตรงกับข้อมูลการลงทะเบียน
+        enrolled_section = str(
+            enrollment.get("section_name") or ""
+        ).strip()
+
+        subject_section = str(
+            subject.get("section_name") or ""
+        ).strip()
+
+        if enrolled_section != subject_section:
+            continue
+
+        class_days = normalize_class_days(
+            subject.get("class_days")
+        )
+
+        end_time = parse_subject_end_time(
+            subject.get("end_time")
+        )
+
+        if not class_days or not end_time:
+            continue
+
+        # สร้างวันที่มีเรียนและผ่านเวลาเลิกเรียนแล้ว
+        class_dates = set()
+        current_date = semester_start
+
+        while current_date <= statistics_end:
+            weekday = current_date.strftime("%A")
+
+            if weekday in class_days:
+                is_past_class = current_date < today
+
+                if current_date == today:
+                    is_past_class = (
+                        now.time().replace(tzinfo=None) >= end_time
+                    )
+
+                if is_past_class:
+                    class_dates.add(current_date)
+
+            current_date += timedelta(days=1)
+
+        subject_key = str(subject_id)
+
+        attendance = attendance_by_subject.get(
+            subject_key,
+            {
+                "on_time": set(),
+                "late": set()
+            }
+        )
+
+        on_time_dates = attendance["on_time"].intersection(
+            class_dates
+        )
+
+        late_dates = attendance["late"].intersection(
+            class_dates
+        )
+
+        # วันเดียวกันนับเป็นการเข้าเรียนเพียงครั้งเดียว
+        attended_dates = on_time_dates.union(late_dates)
+
+        on_time_count = len(on_time_dates - late_dates)
+        late_count = len(late_dates)
+        absent_count = len(class_dates - attended_dates)
+
+        subject_summary = {
+            "subject_id": subject.get("id"),
+            "code": subject.get("code"),
+            "name": subject.get("name"),
+            "section_name": enrolled_section,
+            "on_time": on_time_count,
+            "late": late_count,
+            "absent": absent_count
+        }
+
+        summary["subjects"].append(subject_summary)
+
+        summary["total"]["on_time"] += on_time_count
+        summary["total"]["late"] += late_count
+        summary["total"]["absent"] += absent_count
+
+    return summary
 
 # =========================================================
 # Scanner Agent: Verify student identity and enrollment
@@ -831,6 +1045,12 @@ def api_verify_student():
                 )
             })
 
+        attendance_summary = get_student_attendance_summary(
+            user_id=user["id"],
+            enrollments=enrollments,
+            subjects_by_id=subjects_by_id
+        )
+
         return jsonify({
             "success": True,
             "matched": True,
@@ -846,7 +1066,8 @@ def api_verify_student():
                 "has_backup_fingerprint": bool(user.get("fingerprint_id_backup"))
             },
             "subjects": registered_subjects,
-            "subject_count": len(registered_subjects)
+            "subject_count": len(registered_subjects),
+            "attendance_summary": attendance_summary
         }), 200
 
     except Exception:
